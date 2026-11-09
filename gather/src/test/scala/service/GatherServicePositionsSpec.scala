@@ -161,6 +161,11 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
         metaId: Int
       ): ZIO[DataSource, SQLException, List[FuturesMetricsLlmRow]] =
         ZIO.succeed(Nil)
+      override def getFuturesHeavySymbols(
+        metaId: Int,
+        topN: Int
+      ): ZIO[DataSource, SQLException, List[FuturesHeavySymbolRow]] =
+        ZIO.succeed(Nil)
       override def insertLlmAdvice(
         promptId: Int,
         advice: String,

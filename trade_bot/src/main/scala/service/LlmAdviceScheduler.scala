@@ -1,6 +1,6 @@
 package service
 
-import bybit_model.{ FuturesMetricsLlmRow, FuturesMetricsMeta, LlmPrompt }
+import bybit_model.{ FuturesHeavySymbolRow, FuturesMetricsLlmRow, FuturesMetricsMeta, LlmPrompt }
 import postgresql.{ DictChanges, DictEvent }
 import zio.http.Client
 import zio.{ durationInt, Fiber, Ref, Schedule, ZIO, ZLayer }
@@ -82,6 +82,7 @@ final class LlmAdviceSchedulerLive(
       for {
         meta      <- loadMeta(prompt)
         rows      <- db.getFuturesMetricsLlmSnapshot(prompt.idFuturesMetricsMeta)
+        heavy     <- db.getFuturesHeavySymbols(prompt.idFuturesMetricsMeta, prompt.topN)
         promptTxt <- selectPromptText(prompt)
         csv        = renderCsv(rows)
         request    = buildRequest(promptTxt, csv)
@@ -184,7 +185,10 @@ object LlmAdviceScheduler {
 
   private val AdviceRegex: Regex = """\*\*(buy|sell|hold)\*\*""".r
 
-  /** Renders the final user content: prompt text, then the CSV data, then the parsing instruction. */
+  /**
+   * Renders the final user content: prompt text, then the group-snapshot CSV, then the heaviest-futures price CSV, then
+   * the parsing instruction.
+   */
   def buildRequest(promptText: String, csv: String): String =
     s"""$promptText
        |

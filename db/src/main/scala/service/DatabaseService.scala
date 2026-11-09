@@ -11,6 +11,7 @@ import bybit_model.{
   DbUser,
   ErrorLog,
   FuturesDataResult,
+  FuturesHeavySymbolRow,
   FuturesMetrics,
   FuturesMetricsLlmRow,
   FuturesMetricsMeta,
@@ -62,6 +63,15 @@ trait DatabaseService {
   /** Returns the futures metrics meta configuration (data.futures_metrics_meta) by its id, if it exists. */
   def getFuturesMetricsMetaById(id: Int): ZIO[DataSource, SQLException, Option[FuturesMetricsMeta]]
   def getFuturesMetricsLlmSnapshot(metaId: Int): ZIO[DataSource, SQLException, List[FuturesMetricsLlmRow]]
+
+  /**
+   * The heaviest `topN` futures (by OI) of each recent snapshot, with price now and one hour ago. `rn` aligns with
+   * getFuturesMetricsLlmSnapshot so the two blocks can be shown together to the LLM.
+   */
+  def getFuturesHeavySymbols(
+    metaId: Int,
+    topN: Int
+  ): ZIO[DataSource, SQLException, List[FuturesHeavySymbolRow]]
 
   /** Inserts one append-only snapshot row per open position (only positions with size > 0 are stored). */
   def saveFuturesPositions(positions: List[FuturesPositionInsert]): ZIO[DataSource, SQLException, Unit]

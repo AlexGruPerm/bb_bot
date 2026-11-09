@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.llm_prompts_top_n.xml">
+
+    <changeSet id="2026-11-02-1-add-llm-prompts-top-n" author="yakushev">
+        <sql>
+            alter table data.llm_prompts_futures_metrics
+                add column top_n int not null default 20;
+        </sql>
+        <comment>Number of heaviest futures (by OI) whose price is fed to the LLM alongside the group snapshot</comment>
+    </changeSet>
+
+</databaseChangeLog>

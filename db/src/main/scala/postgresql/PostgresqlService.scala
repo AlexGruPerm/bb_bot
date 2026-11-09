@@ -17,6 +17,7 @@ import bybit_model.{
   ErrorLog,
   FuturesDataResult,
   FuturesDataRow,
+  FuturesHeavySymbolRow,
   FuturesMetrics,
   FuturesMetricsLlmRow,
   FuturesMetricsMeta,
@@ -714,7 +715,8 @@ final class PostgresqlService extends DatabaseService {
       _.promptRu             -> "prompt_ru",
       _.promptLang           -> "prompt_lang",
       _.isEnabled            -> "is_enabled",
-      _.executeEveryMins     -> "execute_every_mins"
+      _.executeEveryMins     -> "execute_every_mins",
+      _.topN                 -> "top_n"
     )
   }
 
@@ -769,6 +771,73 @@ final class PostgresqlService extends DatabaseService {
          |order by r.rn asc, r.ts_db desc""".stripMargin
     val q      = quote {
       sql"#$sqlStr".as[Query[FuturesMetricsLlmRow]]
+    }
+    ctx.run(q)
+  }
+
+  /**
+   * The heaviest `topN` futures (by total_oi_usdt) of each of the last 90 data.futures_data_price_oi_metrics_symbol
+   * snapshots, with their price at the snapshot moment and one hour before it (nearest tick at/before each timestamp
+   * from data.futures_data). The snapshot timestamp set and `rn` ranking mirror getFuturesMetricsLlmSnapshot, so the
+   * rows line up with the group snapshot by `rn`.
+   */
+  override def getFuturesHeavySymbols(
+    metaId: Int,
+    topN: Int
+  ): ZIO[DataSource, SQLException, List[FuturesHeavySymbolRow]] = {
+    val sqlStr =
+      s"""
+         |with ranked_snaps as (
+         |  select
+         |    dense_rank() over (order by date_trunc('second', ts_db) desc) as rn,
+         |    ts_db
+         |  from data.futures_data_price_oi_metrics_symbol
+         |  where id_futures_metrics_meta = $metaId
+         |  group by ts_db
+         |),
+         |sym_snap as (
+         |  select
+         |    p.ts_db,
+         |    rs.rn,
+         |    p.id_symbol,
+         |    sf.code,
+         |    g.grp_code,
+         |    p.total_oi_usdt,
+         |    p.prcnt_oi,
+         |    row_number() over (partition by p.ts_db order by p.total_oi_usdt desc nulls last) as oi_rank
+         |  from data.futures_data_price_oi_metrics_symbol p
+         |  join ranked_snaps rs               on rs.ts_db = p.ts_db
+         |  join data.symbol_futures sf        on sf.id   = p.id_symbol
+         |  join data.futures_metrics_groups g on g.id    = p.id_futures_metrics_groups
+         |  where p.id_futures_metrics_meta = $metaId
+         |    and rs.rn <= 90
+         |)
+         |select s.rn,
+         |       s.ts_db,
+         |       s.oi_rank,
+         |       s.code,
+         |       s.grp_code,
+         |       s.total_oi_usdt,
+         |       s.prcnt_oi,
+         |       (select fd.last_price
+         |          from data.futures_data fd
+         |         where fd.id_symbol = s.id_symbol
+         |           and fd.last_price is not null
+         |           and fd.ts_db <= s.ts_db
+         |         order by fd.ts_db desc
+         |         limit 1) as last_price,
+         |       (select fd.last_price
+         |          from data.futures_data fd
+         |         where fd.id_symbol = s.id_symbol
+         |           and fd.last_price is not null
+         |           and fd.ts_db <= s.ts_db - interval '1 hour'
+         |         order by fd.ts_db desc
+         |         limit 1) as last_price1h_ago
+         |from sym_snap s
+         |where s.oi_rank <= $topN
+         |order by s.rn asc, s.oi_rank asc""".stripMargin
+    val q      = quote {
+      sql"#$sqlStr".as[Query[FuturesHeavySymbolRow]]
     }
     ctx.run(q)
   }
