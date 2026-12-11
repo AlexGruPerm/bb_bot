@@ -3,6 +3,7 @@ package app
 import bybit.ByBitService
 import bybit_model.CustDbException.UnknownDbException
 import bybit_model.ErrorLog
+import bybit_model.Types.IntervalCode
 import conf.AppConfig
 import conf.ConfigLayer.configLayer
 import conf.InputJsonConfig.getInputJsonFilePath
@@ -10,6 +11,9 @@ import postgresql.{ DictChanges, DictEvent }
 import service.{ DatabaseService, Datasource, DictRefreshLog, GatherService, PositionsScheduler }
 import services.{ CoinService, LogLevelService, PingPongService, SymbolsService }
 import zio._
+import zio.http.Client
+
+import java.util.concurrent.TimeUnit
 
 import javax.sql.DataSource
 
@@ -24,12 +28,25 @@ object Gather extends ZIOAppDefault {
       .repeat(Schedule.spaced(duration))
       .fork
 
-  private val checkRestartSaveBar: ZIO[CommonGatherPpEnv, Throwable, Unit] = for {
+  /**
+   * Минимальный интервал между повторными перезапусками одного и того же интервала. При длительной потере связи с Bybit
+   * PingPong-чекер раз в несколько секунд помечал интервал как needRestart, и checkRestartSaveBar тут же создавал новый
+   * Client/WebSocket. Без cooldown этот цикл плодил сотни соединений и приводил к OOM. Ограничение частоты перезапуска
+   * это чинит.
+   */
+  private val restartCooldownSecs = 30L
+
+  private def checkRestartSaveBar(
+    lastRestart: Ref[Map[IntervalCode, Long]]
+  ): ZIO[CommonGatherPpEnv, Throwable, Unit] = for {
     restartIntervals <- ZIO.serviceWithZIO[PingPongService](_.getIntervalsForRestart)
-    _                <- ZIO.when(restartIntervals.nonEmpty)(
+    now              <- Clock.currentTime(TimeUnit.SECONDS)
+    last             <- lastRestart.get
+    due               = restartIntervals.filter(i => now - last.getOrElse(i, 0L) >= restartCooldownSecs)
+    _                <- ZIO.when(due.nonEmpty)(
       for {
-        _ <- ZIO.logInfo(s"[ADD LOG TO DB] Sleep and START NEW saveBars(interval = $restartIntervals)")
-        _ <- ZIO.foreachPar(restartIntervals) { interval =>
+        _ <- ZIO.logInfo(s"[ADD LOG TO DB] Sleep and START NEW saveBars(interval = $due)")
+        _ <- ZIO.foreachPar(due) { interval =>
           for {
             logLevel <- ZIO.serviceWithZIO[LogLevelService](_.findByCode("error"))
             _        <- Saver.funcSaveLogDb(
@@ -44,6 +61,7 @@ object Gather extends ZIOAppDefault {
             _        <- Saver.saveBars(onlyInterval = Some(interval))
           } yield ()
         }
+        _ <- lastRestart.update(m => due.foldLeft(m)((acc, i) => acc.updated(i, now)))
       } yield ()
     )
   } yield ()
@@ -107,9 +125,12 @@ object Gather extends ZIOAppDefault {
     _ <- Saver.saveFuturesData(conf.bybitAccount.save_futures_data_freq_mins)
     _ <- ZIO.service[PositionsScheduler].flatMap(_.start).fork
 
-    _ <- runPingPongChecker(conf.bybitAccount.pp_check_freq_sec.seconds, conf.bybitAccount.pp_check_restart)
-    _ <- checkRestartSaveBar.repeat(Schedule.spaced(conf.bybitAccount.check_restart_savebar_freq.seconds)).fork
-    _ <- Saver.saveBars()
+    _              <- runPingPongChecker(conf.bybitAccount.pp_check_freq_sec.seconds, conf.bybitAccount.pp_check_restart)
+    lastRestartRef <- Ref.make[Map[IntervalCode, Long]](Map.empty)
+    _              <- checkRestartSaveBar(lastRestartRef)
+      .repeat(Schedule.spaced(conf.bybitAccount.check_restart_savebar_freq.seconds))
+      .fork
+    _              <- Saver.saveBars()
 
     _ <- Saver.saveWalletBalance
     _ <- ZIO.never
@@ -129,7 +150,8 @@ object Gather extends ZIOAppDefault {
         PingPongService.layer,
         LogLevelService.layer,
         DictChanges.live,
-        PositionsScheduler.live
+        PositionsScheduler.live,
+        Client.default
       )
       .catchSome {
         case err if err == UnknownDbException => ZIO.logError(s"Failed : ${err.getMessage}").unit

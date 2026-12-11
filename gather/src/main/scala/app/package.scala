@@ -21,16 +21,23 @@ package object app {
       with LogLevelService
       with DictChanges
       with PositionsScheduler
+      with Client
 
   type CommonGatherCoinEnv =
     GatherService with ByBitService with DataSource with CoinService with LogLevelService
 
   type CommonGatherPpEnv =
-    GatherService with ByBitService with DataSource with SymbolsService with PingPongService with LogLevelService
+    GatherService
+      with ByBitService
+      with DataSource
+      with SymbolsService
+      with PingPongService
+      with LogLevelService
+      with Client
 
   type ByBitDsSymbols = ByBitService with DataSource with SymbolsService
 
-  type ByBitDsSymbolsPp = ByBitService with DataSource with SymbolsService with PingPongService
+  type ByBitDsSymbolsPp = ByBitService with DataSource with SymbolsService with PingPongService with Client
 
   type ByBitDsCoins = ByBitService with DataSource with CoinService
 

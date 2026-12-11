@@ -138,6 +138,9 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
       override def getFuturesPositionsConfig: ZIO[DataSource, SQLException, Option[FuturesPositionsConfig]] =
         ZIO.none
 
+      override def getPositionsNotifyConfig: ZIO[DataSource, SQLException, Option[PositionsNotifyConfig]] =
+        ZIO.none
+
       // The remaining methods are irrelevant for this spec.
       override def isAvailiable: ZIO[DataSource, SQLException, Boolean]                                             = ZIO.succeed(true)
       override def getSymbols: ZIO[DataSource, SQLException, Set[Symbol]]                                           = ZIO.succeed(Set.empty)

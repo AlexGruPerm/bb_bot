@@ -41,7 +41,7 @@ trait ByBitService {
   def getAndSaveBars(
     topics: Set[KLineTopic],
     c_interval: IntervalCode
-  ): ZIO[KLineHandler with SymbolsService with PingPongService, Throwable, Unit]
+  ): ZIO[Client with KLineHandler with SymbolsService with PingPongService, Throwable, Unit]
   def getWalletBalance(): ZIO[Scope with Client, Throwable, ApiRespWalletBalance]
   def orderCreate(advice: TradeAdvice): ZIO[Scope with Client, Throwable, ApiRespCreateOrder]
   def getOrderHistInfo(orderId: OrderID): ZIO[Scope with Client, Throwable, ApiRespOrderHistInfo]
@@ -267,7 +267,7 @@ class ByBitServiceImpl(config: ByBitConfig) extends ByBitService {
   def getAndSaveBars(
     topics: Set[KLineTopic],
     c_interval: IntervalCode
-  ): ZIO[KLineHandler with SymbolsService with PingPongService, Throwable, Unit] =
+  ): ZIO[Client with KLineHandler with SymbolsService with PingPongService, Throwable, Unit] =
     ZIO
       .scoped(for {
         _                 <- webSocketHandlerSpot(c_interval)
@@ -280,8 +280,8 @@ class ByBitServiceImpl(config: ByBitConfig) extends ByBitService {
         _                 <- sendChatMessage(jsonSubscribeCoins)
         _                 <- ZIO.never
       } yield ())
-      .provideSomeLayer[KLineHandler with SymbolsService with PingPongService](
-        Client.default ++ ZLayer(Queue.bounded[String](100))
+      .provideSomeLayer[Client with KLineHandler with SymbolsService with PingPongService](
+        ZLayer(Queue.bounded[String](100))
       )
 
   /**
