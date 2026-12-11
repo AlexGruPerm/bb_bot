@@ -10,7 +10,8 @@ import model.{
   GetViewDeepInvalid,
   HelpFrom,
   LlmFuturesMetricsAdvice,
-  SendAdminErrorLog
+  SendAdminErrorLog,
+  SendPositionsPnlAlert
 }
 import zio.stream.ZStream
 import zio.{ Queue, Task, ZIO, ZLayer }
@@ -78,6 +79,7 @@ final class CommunicationServiceLive(queue: Queue[Ask], tg: TelegramService, db:
           user
         )
       case SendAdminErrorLog(message)                                                            => tg.sendAdminErrorMessage(message)
+      case SendPositionsPnlAlert(message)                                                        => tg.sendPositionsPnlAlert(message)
       case LlmFuturesMetricsAdvice(adviceId, promptId, compIntMin, everyMin, advice, adviceText) =>
         tg.sendLlmFuturesMetricsAdvice(adviceId, promptId, compIntMin, everyMin, advice, adviceText)
       case GetLlmAdviceDescr(adviceId, user)                                                     =>

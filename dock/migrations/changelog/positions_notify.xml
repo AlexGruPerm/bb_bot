@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.positions_notify.xml">
+
+    <changeSet id="2026_12_02-1-create-positions-notify-config" author="yakushev">
+        <sql>
+            create table data.positions_notify_config (
+              id                           int4    not null,
+              check_interval_minutes       int4    not null,
+              total_pnl_threshold_percent  numeric not null,
+              single_pnl_threshold_percent numeric not null,
+              is_enabled                   bool    default true not null,
+              constraint positions_notify_config_pkey primary key (id),
+              constraint ch_positions_notify_config_id check (id = 1),
+              constraint ch_positions_notify_config_check_interval check (check_interval_minutes > 0),
+              constraint ch_positions_notify_config_total_threshold check (total_pnl_threshold_percent >= 0),
+              constraint ch_positions_notify_config_single_threshold check (single_pnl_threshold_percent >= 0)
+            );
+            comment on table data.positions_notify_config is 'Single-row online configuration of the open positions PnL notifier.';
+            comment on column data.positions_notify_config.check_interval_minutes is 'How often (minutes) to poll open positions and compare unrealised PnL';
+            comment on column data.positions_notify_config.total_pnl_threshold_percent is 'Notify admins when the total unrealised PnL changes by this percent';
+            comment on column data.positions_notify_config.single_pnl_threshold_percent is 'Notify admins when a single code+side unrealised PnL changes by this percent';
+        </sql>
+        <comment>Create open positions PnL notifier configuration</comment>
+    </changeSet>
+
+    <changeSet id="2026_12_02-2-seed-positions-notify-config" author="yakushev">
+        <sql>
+            insert into data.positions_notify_config(id, check_interval_minutes, total_pnl_threshold_percent, single_pnl_threshold_percent, is_enabled)
+            values (1, 5, 10.0, 20.0, true);
+        </sql>
+        <comment>Seed the single positions notify config row</comment>
+    </changeSet>
+
+    <changeSet id="2026_12_02-3-trigger-positions-notify-config-notify" author="yakushev">
+        <sql>
+            create trigger trg_dict_changed_positions_notify_config
+            after insert or update or delete on data.positions_notify_config
+            for each statement execute function data.fn_dict_changed_notify();
+        </sql>
+        <comment>Notify on positions_notify_config changes</comment>
+    </changeSet>
+
+</databaseChangeLog>

@@ -192,6 +192,19 @@ object DatabaseServiceSpec extends ZIOSpecDefault {
           )
         }
       ),
+      suite("positions notify config")(
+        test("getPositionsNotifyConfig returns the seeded single config row") {
+          for {
+            config <- db.flatMap(_.getPositionsNotifyConfig)
+          } yield assertTrue(
+            config.exists(_.id == 1),
+            config.exists(_.checkIntervalMinutes > 0),
+            config.exists(_.totalPnlThresholdPercent >= 0),
+            config.exists(_.singlePnlThresholdPercent >= 0),
+            config.exists(_.isEnabled)
+          )
+        }
+      ),
       suite("futures positions")(
         test("resolveSymbolFuturesId inserts a new code and returns its id") {
           val code    = "TESTPOSUSDT"

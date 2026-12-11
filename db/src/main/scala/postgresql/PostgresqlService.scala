@@ -44,6 +44,7 @@ import bybit_model.{
   OrderBookSnapshotInsert,
   OrderItemInfo,
   OrderItemInfoInsert,
+  PositionsNotifyConfig,
   RefAdviceMetaInterval,
   RefSymbolsIntervals,
   ReglamentLog,
@@ -926,6 +927,19 @@ final class PostgresqlService extends DatabaseService {
 
   override def getFuturesPositionsConfig: ZIO[DataSource, SQLException, Option[FuturesPositionsConfig]] =
     run(futuresPositionsConfigSchema).map(_.headOption)
+
+  private val positionsNotifyConfigSchema = quote {
+    querySchema[PositionsNotifyConfig](
+      "data.positions_notify_config",
+      _.checkIntervalMinutes      -> "check_interval_minutes",
+      _.totalPnlThresholdPercent  -> "total_pnl_threshold_percent",
+      _.singlePnlThresholdPercent -> "single_pnl_threshold_percent",
+      _.isEnabled                 -> "is_enabled"
+    )
+  }
+
+  override def getPositionsNotifyConfig: ZIO[DataSource, SQLException, Option[PositionsNotifyConfig]] =
+    run(positionsNotifyConfigSchema).map(_.headOption)
 
   override def resolveSymbolFuturesId(code: String): ZIO[DataSource, SQLException, Int] =
     for {

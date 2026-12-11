@@ -25,6 +25,7 @@ import bybit_model.{
   OpenInterestResult,
   OrderBookResult,
   OrderItemInfoInsert,
+  PositionsNotifyConfig,
   RefSymbolsIntervals,
   Symbol,
   SymbolAdviceProc,
@@ -87,6 +88,9 @@ trait DatabaseService {
 
   /** Online configuration of the futures positions collector (data.futures_positions_config, single row). */
   def getFuturesPositionsConfig: ZIO[DataSource, SQLException, Option[FuturesPositionsConfig]]
+
+  /** Online configuration of the open positions PnL notifier (data.positions_notify_config, single row). */
+  def getPositionsNotifyConfig: ZIO[DataSource, SQLException, Option[PositionsNotifyConfig]]
   def insertLlmAdvice(promptId: Int, advice: String, adviceText: String): ZIO[DataSource, SQLException, Int]
   def insertLlmAdviceSourceResponse(
     llmAdviceId: Option[Int],

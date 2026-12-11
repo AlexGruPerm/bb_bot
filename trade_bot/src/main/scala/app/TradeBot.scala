@@ -18,6 +18,7 @@ import service.{
   FuturesMetricsScheduler,
   LlmAdviceScheduler,
   LlmClient,
+  PositionsNotifyScheduler,
   ReglamentService,
   TelegramService,
   TraderService,
@@ -45,6 +46,7 @@ object TradeBot extends ZIOAppDefault {
     _ <- ReglamentService.startReglamentCleanup
     _ <- ZIO.serviceWithZIO[FuturesMetricsScheduler](_.start)
     _ <- ZIO.serviceWithZIO[LlmAdviceScheduler](_.start)
+    _ <- ZIO.serviceWithZIO[PositionsNotifyScheduler](_.start)
     _ <- ZIO.logInfo(s"Total symbols = [${symbols.size}] tradable = [${symbols.count(_.is_tradable)}]")
 
     adviceIntervals <- db.getAdviceIntervals
@@ -145,6 +147,7 @@ object TradeBot extends ZIOAppDefault {
         FuturesMetricsScheduler.live,
         LlmClient.live,
         LlmAdviceScheduler.live,
+        PositionsNotifyScheduler.live,
         Client.default
       )
       .catchSome {

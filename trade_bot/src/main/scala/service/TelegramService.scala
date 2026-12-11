@@ -41,6 +41,7 @@ abstract class TelegramService(val conf: TelegramConfig)
   def sendHelp(user: User): Task[Unit]
   def sendViewDeep(interval: String, deep_bars: Int, vd_data: List[ViewDeepLine], user: User): Task[Unit]
   def sendAdminErrorMessage(message: String): Task[Unit]
+  def sendPositionsPnlAlert(message: String): Task[Unit]
   def sendLlmFuturesMetricsAdvice(
     adviceId: Int,
     llmPromptFmId: Int,

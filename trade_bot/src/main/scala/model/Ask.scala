@@ -32,6 +32,11 @@ final case class SendAdminErrorLog(message: String) extends Ask {
   override def cmd: String = "/sendAdminErrorLog"
 }
 
+/** Sends an open positions PnL change notification to all active admins. */
+final case class SendPositionsPnlAlert(message: String) extends Ask {
+  override def cmd: String = "/sendPositionsPnlAlert"
+}
+
 /**
  * Broadcasts an LLM advice: buy/sell go out with the explanation, hold only as a short note plus a /get_hold_descr link
  * (which needs the llm_advice row id). The header line carries the llm prompt id (data.llm_advice.llm_prompt_fm_id)
