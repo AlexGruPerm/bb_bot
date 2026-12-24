@@ -26,7 +26,8 @@ final class LlmAdviceSchedulerLive(
   db: DatabaseService,
   dc: DictChanges,
   llm: LlmClient,
-  ask: AskQueueService
+  ask: AskQueueService,
+  futuresTrader: FuturesTraderService
 ) extends LlmAdviceScheduler {
 
   import LlmAdviceScheduler._
@@ -121,13 +122,14 @@ final class LlmAdviceSchedulerLive(
     request: String,
     response: String,
     rawResponse: String
-  ): ZIO[DataSource, Throwable, Unit] =
+  ): ZIO[DataSource with Client, Throwable, Unit] =
     parseAdvice(response) match {
       case Some((advice, adviceText)) =>
         for {
           id <- db.insertLlmAdvice(prompt.id, advice, adviceText)
           _  <- db.insertLlmAdviceSourceResponse(Some(id), request, rawResponse)
           _  <- db.markLlmAdviceSent(id)
+          _  <- futuresTrader.onNewAdvice(id, prompt.id, advice, adviceText)
           _  <- ask
             .askQ
             .offer(
@@ -207,6 +209,10 @@ object LlmAdviceScheduler {
       (advice, text)
     }
 
-  val live: ZLayer[DatabaseService with DictChanges with LlmClient with AskQueueService, Nothing, LlmAdviceScheduler] =
-    ZLayer.fromFunction(new LlmAdviceSchedulerLive(_, _, _, _))
+  val live: ZLayer[
+    DatabaseService with DictChanges with LlmClient with AskQueueService with FuturesTraderService,
+    Nothing,
+    LlmAdviceScheduler
+  ] =
+    ZLayer.fromFunction(new LlmAdviceSchedulerLive(_, _, _, _, _))
 }

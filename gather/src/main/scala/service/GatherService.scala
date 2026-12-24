@@ -12,7 +12,8 @@ import bybit_model.{
   IntervalCodeId,
   KLineTopic,
   PositionInfo,
-  RefSymbolsIntervals
+  RefSymbolsIntervals,
+  SymbolFuturesInfoInsert
 }
 import services.{ CoinService, PingPongService, SymbolsService, SymbolsServiceError }
 import zio.http.Client
@@ -30,6 +31,9 @@ trait GatherService {
   def saveWalletBalance(): ZIO[ByBitDsCoins, Throwable, Unit]
   def saveErrorInDb(err: ErrorLog): ZIO[DataSource, SQLException, Unit]
   def saveFuturesData(): ZIO[ByBitDsSymbols, Throwable, Unit]
+
+  /** Stores Bybit instrument metadata (symbolType, fullName, underlyingTicker, marketRegion) for all linear futures. */
+  def saveSymbolFuturesInfo(): ZIO[ByBitDsSymbols, Throwable, Unit]
 
   /** Stores one append-only snapshot of all currently open linear positions (only rows with size > 0). */
   def saveFuturesPositions(): ZIO[CommonGatherPosEnv, Throwable, Unit]
@@ -69,6 +73,24 @@ final class GatherServiceLive(db: DatabaseService) extends GatherService {
   override def saveFuturesData(): ZIO[ByBitDsSymbols, Throwable, Unit] = for {
     bbService <- ZIO.service[ByBitService]
     _         <- ZIO.scoped(bbService.getFuturesData()).provide(client).flatMap(db.saveFuturesData)
+  } yield ()
+
+  private def optText(value: Option[String]): Option[String] =
+    value.map(_.trim).filter(_.nonEmpty)
+
+  override def saveSymbolFuturesInfo(): ZIO[ByBitDsSymbols, Throwable, Unit] = for {
+    bbService <- ZIO.service[ByBitService]
+    infos     <- ZIO.scoped(bbService.getAllInstrumentsInfo()).provide(client)
+    rows       = infos.map { info =>
+      SymbolFuturesInfoInsert(
+        code = info.symbol,
+        symbolType = info.symbolType.map(_.trim).getOrElse(""),
+        fullName = optText(info.fullName),
+        underlyingTicker = optText(info.underlyingTicker),
+        marketRegion = optText(info.marketRegion)
+      )
+    }
+    _         <- db.saveSymbolFuturesInfo(rows)
   } yield ()
 
   private def getKLineTopicsForInterval(

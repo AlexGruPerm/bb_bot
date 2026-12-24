@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.symbol_futures_info.xml">
+
+    <changeSet id="2026-12-22-1-create-symbol-futures-info" author="yakushev">
+        <sql>
+            create table if not exists data.symbol_futures_info (
+              id_symbol          int4        not null,
+              symbol_type        varchar(32) default '' not null,
+              full_name          text        null,
+              underlying_ticker  varchar(64) null,
+              market_region      varchar(16) null,
+              ts_db              timestamp   default localtimestamp not null,
+              constraint symbol_futures_info_pkey primary key (id_symbol),
+              constraint fk_symbol_futures_info_symbol foreign key (id_symbol)
+                references data.symbol_futures(id) on delete cascade
+            );
+            comment on table data.symbol_futures_info is 'Bybit instrument metadata for futures symbols (symbolType, fullName, underlyingTicker, marketRegion).';
+            comment on column data.symbol_futures_info.id_symbol is 'Reference to data.symbol_futures(id)';
+            comment on column data.symbol_futures_info.symbol_type is 'Bybit symbolType: empty = crypto, stock, ETF, commodity, forex, innovation';
+            comment on column data.symbol_futures_info.full_name is 'Human-readable instrument name from Bybit';
+            comment on column data.symbol_futures_info.underlying_ticker is 'Underlying ticker for stock/ETF instruments';
+            comment on column data.symbol_futures_info.market_region is 'Market region for stock/ETF instruments, e.g. US';
+            comment on column data.symbol_futures_info.ts_db is 'Last time this metadata was refreshed from Bybit';
+        </sql>
+        <comment>Create futures symbol metadata table</comment>
+    </changeSet>
+
+</databaseChangeLog>

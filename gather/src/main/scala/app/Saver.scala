@@ -65,4 +65,15 @@ object Saver {
     )
   } yield ()
 
+  def saveSymbolFuturesInfo(repeat_interval_mins: Int): ZIO[CommonGatherPpEnv, Throwable, Unit] = for {
+    logLevelId <- ZIO.serviceWithZIO[LogLevelService](_.findByCode("error"))
+    _          <- ZIO.serviceWithZIO[GatherService](
+      _.saveSymbolFuturesInfo().catchSome {
+        ErrorHandlers.logPF(logLevelId.id, module, "saveSymbolFuturesInfo")
+      }
+        .repeat(Schedule.spaced(repeat_interval_mins.minutes))
+        .fork
+    )
+  } yield ()
+
 }

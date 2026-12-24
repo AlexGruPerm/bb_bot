@@ -3,14 +3,20 @@ package bybit
 import bybit_model.{
   ApiRespClosedPnl,
   ApiRespCreateOrder,
+  ApiRespCreateOrderFutures,
   ApiRespFuturesData,
+  ApiRespInstrumentsInfo,
   ApiRespOpenInterest,
   ApiRespOrderBook,
   ApiRespOrderHistInfo,
   ApiRespPositions,
+  ApiRespSetLeverage,
   ApiRespWalletBalance,
   FuturesData,
   FuturesDataResult,
+  FuturesOrderRequest,
+  InstrumentInfo,
+  InstrumentsInfoResult,
   KLine,
   KLineTopic,
   LimitTradeAdvice,
@@ -18,6 +24,7 @@ import bybit_model.{
   Ok,
   OpenInterestResult,
   OrderBookResult,
+  SetLeverageRequest,
   SuccessSubscribeKLine,
   TradeAdvice
 }
@@ -50,6 +57,18 @@ trait ByBitService {
   def getPositions(): ZIO[Scope with Client, Throwable, ApiRespPositions]
   // Closed-pnl records for [startMs, endMs]; follows nextPageCursor up to maxPages pages.
   def getClosedPnl(startMs: Long, endMs: Long, maxPages: Int = 20): ZIO[Scope with Client, Throwable, ApiRespClosedPnl]
+
+  /** Sets leverage for both sides of a linear symbol (`POST /v5/position/set-leverage`). */
+  def setLeverage(symbol: String, leverage: Int): ZIO[Scope with Client, Throwable, Unit]
+
+  /** Lot/price filters and symbol metadata of a linear symbol (`GET /v5/market/instruments-info`). */
+  def getInstrumentsInfo(symbol: String): ZIO[Scope with Client, Throwable, InstrumentInfo]
+
+  /** All linear instruments with their metadata (`GET /v5/market/instruments-info`, follows pagination). */
+  def getAllInstrumentsInfo(): ZIO[Scope with Client, Throwable, List[InstrumentInfo]]
+
+  /** Creates a linear futures Market order with TP/SL attached (`POST /v5/order/create`). */
+  def orderCreateFutures(req: FuturesOrderRequest): ZIO[Scope with Client, Throwable, ApiRespCreateOrderFutures]
 }
 
 class ByBitServiceImpl(config: ByBitConfig) extends ByBitService {
@@ -69,6 +88,8 @@ class ByBitServiceImpl(config: ByBitConfig) extends ByBitService {
   private val bbUrl_Order_History_Info: String = s"$bbUrl/v5/order/history"
   private val bbUrl_Position_info: String      = s"$bbUrl/v5/position/list"
   private val bbUrl_Closed_Pnl: String         = s"$bbUrl/v5/position/closed-pnl"
+  private val bbUrl_Set_Leverage: String       = s"$bbUrl/v5/position/set-leverage"
+  private val bbUrl_Instruments_Info: String   = s"$bbUrl/v5/market/instruments-info"
 
   private def decodeUrl(url: String): ZIO[Any, IllegalArgumentException, URL] =
     ZIO.fromEither(URL.decode(url)).orElseFail(new IllegalArgumentException(s"Invalid URL: $url"))
@@ -374,6 +395,89 @@ class ByBitServiceImpl(config: ByBitConfig) extends ByBitService {
     parsedCreateOrder <- ZIO.attempt(src.fromJson[ApiRespCreateOrder]).either
     res               <- ApiDecode.unwrap(parsedCreateOrder)
   } yield res
+
+  override def setLeverage(symbol: String, leverage: Int): ZIO[Scope with Client, Throwable, Unit] = for {
+    ts             <- ZIO.succeed(Instant.now().toEpochMilli.toString)
+    bodyStr         = SetLeverageRequest(
+      category = "linear",
+      symbol = symbol,
+      buyLeverage = leverage.toString,
+      sellLeverage = leverage.toString
+    ).toJson
+    bbSignature    <- getSignature(ts, bodyStr)
+    url            <- decodeUrl(bbUrl_Set_Leverage)
+    headersWithSign = Headers(headerWithSignature(ts, bbSignature))
+    req             = Request.post(url, Body.fromString(bodyStr)).addHeaders(headersWithSign)
+    response       <- ZIO.serviceWithZIO[Client](_.request(req))
+    src            <- response.body.asString
+    _              <- ZIO.logInfo(s"setLeverage symbol=$symbol leverage=$leverage status=${response.status}, body=$src")
+    parsed         <- ZIO.attempt(src.fromJson[ApiRespSetLeverage]).either
+    res            <- ApiDecode.unwrap(parsed)
+    // 110043 "leverage not modified" means Bybit already has the requested leverage: treat as success.
+    _              <-
+      if (res.retCode == 0 || res.retCode == 110043) ZIO.unit
+      else ensureRetCode(res.retCode, res.retMsg, s"setLeverage($symbol, $leverage)")
+  } yield ()
+
+  override def getInstrumentsInfo(symbol: String): ZIO[Scope with Client, Throwable, InstrumentInfo] = for {
+    url      <- decodeUrl(s"$bbUrl_Instruments_Info?category=linear&symbol=$symbol")
+    response <- ZIO.serviceWithZIO[Client](_.request(Request.get(url)))
+    src      <- response.body.asString
+    parsed   <- ZIO.attempt(src.fromJson[ApiRespInstrumentsInfo]).either
+    res      <- ApiDecode.unwrap(parsed)
+    _        <- ensureRetCode(res.retCode, res.retMsg, s"getInstrumentsInfo($symbol)")
+    info     <- ZIO
+      .fromOption(res.result.list.headOption)
+      .orElseFail(new RuntimeException(s"getInstrumentsInfo($symbol): empty instrument list"))
+  } yield info
+
+  override def getAllInstrumentsInfo(): ZIO[Scope with Client, Throwable, List[InstrumentInfo]] = {
+    def fetchPage(cursor: Option[String]): ZIO[Scope with Client, Throwable, InstrumentsInfoResult] =
+      for {
+        query    <- ZIO.succeed(
+          s"$bbUrl_Instruments_Info?category=linear&limit=1000" + cursor.fold("")(c => s"&cursor=$c")
+        )
+        url      <- decodeUrl(query)
+        response <- ZIO.serviceWithZIO[Client](_.request(Request.get(url)))
+        src      <- response.body.asString
+        parsed   <- ZIO.attempt(src.fromJson[ApiRespInstrumentsInfo]).either
+        res      <- ApiDecode.unwrap(parsed)
+        _        <- ensureRetCode(res.retCode, res.retMsg, "getAllInstrumentsInfo")
+      } yield res.result
+
+    def loop(
+      cursor: Option[String],
+      acc: List[InstrumentInfo]
+    ): ZIO[Scope with Client, Throwable, List[InstrumentInfo]] =
+      fetchPage(cursor).flatMap { page =>
+        val all = acc ++ page.list
+        page.nextPageCursor.filter(_.nonEmpty) match {
+          case Some(next) => loop(Some(next), all)
+          case None       => ZIO.succeed(all)
+        }
+      }
+
+    loop(None, Nil)
+  }
+
+  override def orderCreateFutures(
+    req: FuturesOrderRequest
+  ): ZIO[Scope with Client, Throwable, ApiRespCreateOrderFutures] =
+    for {
+      ts                <- ZIO.succeed(Instant.now().toEpochMilli.toString)
+      bodyStr            = req.toJson
+      bbSignature       <- getSignature(ts, bodyStr)
+      _                 <- ZIO.logInfo(s"URL = $bbUrl_Create_Order body=$bodyStr")
+      urlCreateOrder    <- decodeUrl(bbUrl_Create_Order)
+      headersWithSign    = Headers(headerWithSignature(ts, bbSignature))
+      reqHttp            = Request.post(urlCreateOrder, Body.fromString(bodyStr)).addHeaders(headersWithSign)
+      response          <- ZIO.serviceWithZIO[Client](_.request(reqHttp))
+      src               <- response.body.asString
+      _                 <- ZIO.logInfo(s"Status=${response.status}, Body=$src")
+      parsedCreateOrder <- ZIO.attempt(src.fromJson[ApiRespCreateOrderFutures]).either
+      res               <- ApiDecode.unwrap(parsedCreateOrder)
+      _                 <- ensureRetCode(res.retCode, res.retMsg, s"orderCreateFutures(${req.symbol})")
+    } yield res
 
   def getOrderHistInfo(orderId: OrderID): ZIO[Scope with Client, Throwable, ApiRespOrderHistInfo] = for {
     ts                      <- ZIO.succeed(Instant.now().toEpochMilli.toString)

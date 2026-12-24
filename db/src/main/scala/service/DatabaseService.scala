@@ -20,6 +20,8 @@ import bybit_model.{
   FuturesPositionsConfig,
   KLine,
   KLineTopic,
+  LlmAdviceLast,
+  LlmAdviceTradeLogInsert,
   LlmPrompt,
   LogLevel,
   OpenInterestResult,
@@ -29,11 +31,13 @@ import bybit_model.{
   RefSymbolsIntervals,
   Symbol,
   SymbolAdviceProc,
+  SymbolFuturesInfoInsert,
   SymbolsAdviceProc,
   SymbolsBalance,
   TgCommandLog,
   TradeAdviceOrder,
   TradeAdviceSelect,
+  TradeConfig,
   UsersInsert,
   ViewDeepLine
 }
@@ -86,6 +90,12 @@ trait DatabaseService {
   /** Resolves a data.symbol_futures id by symbol code, inserting the code when it is not in the dictionary yet. */
   def resolveSymbolFuturesId(code: String): ZIO[DataSource, SQLException, Int]
 
+  /**
+   * Upserts Bybit instrument metadata into data.symbol_futures_info. Missing symbols are added to data.symbol_futures
+   * first, so the FK never rejects a fresh Bybit listing.
+   */
+  def saveSymbolFuturesInfo(items: List[SymbolFuturesInfoInsert]): ZIO[DataSource, SQLException, Unit]
+
   /** Online configuration of the futures positions collector (data.futures_positions_config, single row). */
   def getFuturesPositionsConfig: ZIO[DataSource, SQLException, Option[FuturesPositionsConfig]]
 
@@ -126,6 +136,33 @@ trait DatabaseService {
   def deactivateUser(tgUserId: Long, reason: String): ZIO[DataSource, SQLException, Unit]
   def saveTgCommandLog(idUser: Int, command: String): ZIO[DataSource, SQLException, Unit]
   def getLlmAdviceText(id: Int): ZIO[DataSource, SQLException, Option[String]]
+
+  /** Single-row automatic futures trading configuration (data.trade_config). */
+  def getTradeConfig: ZIO[DataSource, SQLException, Option[TradeConfig]]
+
+  /** Latest advice of the given LLM prompt (data.llm_advice ORDER BY id DESC LIMIT 1). */
+  def getLastLlmAdvice(promptId: Int): ZIO[DataSource, SQLException, Option[LlmAdviceLast]]
+
+  /** Whether the LLM prompt is currently enabled (data.llm_prompts_futures_metrics.is_enabled). */
+  def isLlmPromptEnabled(promptId: Int): ZIO[DataSource, SQLException, Boolean]
+
+  /**
+   * Latest saved price of a futures symbol from data.futures_data (prefers mark_price, falls back to last_price), only
+   * when the row is not older than `maxAgeMinutes`.
+   */
+  def getLastFuturesPrice(symbol: String, maxAgeMinutes: Int): ZIO[DataSource, SQLException, Option[BigDecimal]]
+
+  /** Whether a trade attempt was already logged for this llm_advice row. */
+  def hasLlmAdviceTradeLog(idLlmAdvice: Int): ZIO[DataSource, SQLException, Boolean]
+
+  /** Appends one trade attempt to data.llm_advice_trade_log. */
+  def insertLlmAdviceTradeLog(row: LlmAdviceTradeLogInsert): ZIO[DataSource, SQLException, Unit]
+
+  /**
+   * Id of the latest LLM advice (data.llm_advice.id) that successfully opened a position on the given symbol/side,
+   * resolved through data.llm_advice_trade_log.
+   */
+  def getLastLlmAdviceIdForPosition(symbol: String, side: String): ZIO[DataSource, SQLException, Option[Int]]
 }
 
 object DatabaseService {

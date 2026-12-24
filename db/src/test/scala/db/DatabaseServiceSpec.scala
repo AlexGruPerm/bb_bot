@@ -1,6 +1,6 @@
 package db
 
-import bybit_model.{ FuturesPositionClosedInsert, FuturesPositionInsert, UsersInsert }
+import bybit_model.{ FuturesPositionClosedInsert, FuturesPositionInsert, SymbolFuturesInfoInsert, UsersInsert }
 import service.DatabaseService
 import testsupport.{ DbTestFixtures, SqlSupport }
 import zio.test.Assertion._
@@ -203,6 +203,41 @@ object DatabaseServiceSpec extends ZIOSpecDefault {
             config.exists(_.singlePnlThresholdPercent >= 0),
             config.exists(_.isEnabled)
           )
+        }
+      ),
+      suite("symbol futures info")(
+        test("saveSymbolFuturesInfo inserts a new symbol and upserts metadata by id_symbol") {
+          val code    = "TESTFUTINFOUSDT"
+          val cleanup = SqlSupport.cleanup(
+            s"delete from data.symbol_futures_info where id_symbol in " +
+              s"(select id from data.symbol_futures where code = '$code');" +
+              s" delete from data.symbol_futures where code = '$code'"
+          )
+          val first   = SymbolFuturesInfoInsert(
+            code = code,
+            symbolType = "stock",
+            fullName = Some("Test Corp"),
+            underlyingTicker = Some("TEST"),
+            marketRegion = Some("US")
+          )
+          val updated = first.copy(symbolType = "ETF", fullName = Some("Updated ETF"))
+          (for {
+            _    <- cleanup
+            _    <- db.flatMap(_.saveSymbolFuturesInfo(List(first)))
+            _    <- db.flatMap(_.saveSymbolFuturesInfo(List(updated)))
+            cnt  <- SqlSupport.queryLong(
+              s"select count(*) from data.symbol_futures_info i " +
+                s"join data.symbol_futures sf on sf.id = i.id_symbol where sf.code = '$code'"
+            )
+            typ  <- SqlSupport.queryString(
+              s"select i.symbol_type from data.symbol_futures_info i " +
+                s"join data.symbol_futures sf on sf.id = i.id_symbol where sf.code = '$code'"
+            )
+            name <- SqlSupport.queryString(
+              s"select i.full_name from data.symbol_futures_info i " +
+                s"join data.symbol_futures sf on sf.id = i.id_symbol where sf.code = '$code'"
+            )
+          } yield assertTrue(cnt == 1L, typ.contains("ETF"), name.contains("Updated ETF"))).ensuring(cleanup)
         }
       ),
       suite("futures positions")(

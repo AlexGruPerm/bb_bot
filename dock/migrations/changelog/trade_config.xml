@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.trade_config.xml">
+
+    <changeSet id="2026-12-17-1-create-trade-config" author="yakushev">
+        <sql>
+            create table data.trade_config (
+              id               int4         not null,
+              is_enabled       bool         default false not null,
+              leverage         int4         default 1 not null,
+              symbol           text         default 'ETHUSDT' not null,
+              llm_prompt_fm_id int4         default 1 not null
+                constraint fk_trade_config_llm_prompt references data.llm_prompts_futures_metrics(id),
+              volume_usdt      numeric(18,2) default 50 not null,
+              tp_prcnt         numeric(6,2) default 1 not null,
+              sl_prcnt         numeric(6,2) default 1 not null,
+              constraint trade_config_pkey primary key (id),
+              constraint ch_trade_config_id check (id = 1),
+              constraint ch_trade_config_leverage check (leverage between 1 and 10),
+              constraint ch_trade_config_volume check (volume_usdt > 0),
+              constraint ch_trade_config_tp check (tp_prcnt > 0),
+              constraint ch_trade_config_sl check (sl_prcnt > 0 and sl_prcnt &lt; 100)
+            );
+            comment on table data.trade_config is 'Single-row online configuration of automatic futures trading.';
+            comment on column data.trade_config.symbol is 'Futures symbol code to trade, e.g. ETHUSDT';
+            comment on column data.trade_config.llm_prompt_fm_id is 'LLM prompt whose advice drives trading';
+            comment on column data.trade_config.volume_usdt is 'Margin (USDT) per trade; notional = volume_usdt * leverage';
+            comment on column data.trade_config.tp_prcnt is 'Take profit percent from current price';
+            comment on column data.trade_config.sl_prcnt is 'Stop loss percent from current price';
+        </sql>
+        <comment>Create single-row automatic futures trading configuration</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-17-2-seed-trade-config" author="yakushev">
+        <sql>
+            insert into data.trade_config(id, is_enabled, leverage, symbol, llm_prompt_fm_id, volume_usdt, tp_prcnt, sl_prcnt)
+            values (1, false, 1, 'ETHUSDT', 1, 25, 1, 1);
+        </sql>
+        <comment>Seed the single trade_config row (trading disabled by default)</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-17-3-trigger-trade-config-notify" author="yakushev">
+        <sql>
+            create trigger trg_dict_changed_trade_config
+            after insert or update or delete on data.trade_config
+            for each statement execute function data.fn_dict_changed_notify();
+        </sql>
+        <comment>Notify on trade_config changes</comment>
+    </changeSet>
+
+</databaseChangeLog>

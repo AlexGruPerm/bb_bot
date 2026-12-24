@@ -16,6 +16,7 @@ import service.{
   Datasource,
   DictRefreshLog,
   FuturesMetricsScheduler,
+  FuturesTraderService,
   LlmAdviceScheduler,
   LlmClient,
   PositionsNotifyScheduler,
@@ -25,12 +26,21 @@ import service.{
   UsersService
 }
 import services.{ CoinService, SymbolsService }
-import zio.http.Client
-import zio.{ Scope, ZEnvironment, ZIO, ZIOAppArgs, ZIOAppDefault }
+import zio.http.netty.NettyConfig
+import zio.http.{ Client, DnsResolver, ZClient }
+import zio.{ Scope, ZEnvironment, ZIO, ZIOAppArgs, ZIOAppDefault, ZLayer }
+
+import java.time.Duration
 
 import javax.sql.DataSource
 
 object TradeBot extends ZIOAppDefault {
+
+  // DeepSeek reasoning responses can take ~100s and are non-streaming, while zio-http's default idle timeout is 50s.
+  private val httpClientLayer: ZLayer[Any, Throwable, Client] =
+    (ZLayer.succeed[ZClient.Config](
+      ZClient.Config.default.idleTimeout(Duration.ofMinutes(3))
+    ) ++ ZLayer.succeed[NettyConfig](NettyConfig.defaultWithFastShutdown) ++ DnsResolver.default) >>> Client.live
 
   private val MainApp: ZIO[TraderAppEnvs, Throwable, Unit] = for {
     _ <- ZIO.logInfo(s"Begin ByBit TradeBot.")
@@ -45,6 +55,7 @@ object TradeBot extends ZIOAppDefault {
     _ <- startDictRefresh.fork
     _ <- ReglamentService.startReglamentCleanup
     _ <- ZIO.serviceWithZIO[FuturesMetricsScheduler](_.start)
+    _ <- ZIO.serviceWithZIO[FuturesTraderService](_.start)
     _ <- ZIO.serviceWithZIO[LlmAdviceScheduler](_.start)
     _ <- ZIO.serviceWithZIO[PositionsNotifyScheduler](_.start)
     _ <- ZIO.logInfo(s"Total symbols = [${symbols.size}] tradable = [${symbols.count(_.is_tradable)}]")
@@ -145,10 +156,11 @@ object TradeBot extends ZIOAppDefault {
         AdvisorService.live,
         DictChanges.live,
         FuturesMetricsScheduler.live,
+        FuturesTraderService.live,
         LlmClient.live,
         LlmAdviceScheduler.live,
         PositionsNotifyScheduler.live,
-        Client.default
+        httpClientLayer
       )
       .catchSome {
         case err if err == UnknownDbException => ZIO.logError(s"Failed : ${err.getMessage}").unit

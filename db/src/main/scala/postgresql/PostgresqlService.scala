@@ -30,7 +30,9 @@ import bybit_model.{
   KLineInsert,
   KLineTopic,
   LlmAdviceInsert,
+  LlmAdviceLast,
   LlmAdviceSourceResponseInsert,
+  LlmAdviceTradeLogInsert,
   LlmPrompt,
   LogLevel,
   OpenInterestInsert,
@@ -53,6 +55,8 @@ import bybit_model.{
   Symbol,
   SymbolAdviceProc,
   SymbolFutures,
+  SymbolFuturesInfoInsert,
+  SymbolFuturesInfoRow,
   SymbolShort,
   SymbolSource,
   SymbolsAdviceProc,
@@ -62,6 +66,7 @@ import bybit_model.{
   TradeAdviceOrder,
   TradeAdviceSelect,
   TradeAdviceUpdate,
+  TradeConfig,
   UsersInsert,
   ViewDeepLine,
   WalletBalanceCoinInsert,
@@ -98,6 +103,18 @@ final class PostgresqlService extends DatabaseService {
 
   private val symbolFutures = quote {
     querySchema[SymbolFutures]("data.symbol_futures")
+  }
+
+  private val symbolFuturesInfoSchema = quote {
+    querySchema[SymbolFuturesInfoRow](
+      "data.symbol_futures_info",
+      _.idSymbol         -> "id_symbol",
+      _.symbolType       -> "symbol_type",
+      _.fullName         -> "full_name",
+      _.underlyingTicker -> "underlying_ticker",
+      _.marketRegion     -> "market_region",
+      _.tsDb             -> "ts_db"
+    )
   }
 
   private val symbolShort = quote {
@@ -809,9 +826,14 @@ final class PostgresqlService extends DatabaseService {
          |  from data.futures_data_price_oi_metrics_symbol p
          |  join ranked_snaps rs               on rs.ts_db = p.ts_db
          |  join data.symbol_futures sf        on sf.id   = p.id_symbol
+         |  join data.symbol_futures_info sfi  on sfi.id_symbol = p.id_symbol
          |  join data.futures_metrics_groups g on g.id    = p.id_futures_metrics_groups
          |  where p.id_futures_metrics_meta = $metaId
          |    and rs.rn <= 90
+         |    and sfi.symbol_type in ('', 'innovation')
+         |    and sf.code not like 'XAUT%'
+         |    and sf.code not like 'PAXG%'
+         |    and sf.code !~ '-'
          |)
          |select s.rn,
          |       s.ts_db,
@@ -878,6 +900,108 @@ final class PostgresqlService extends DatabaseService {
         .filter(_.id == lift(id))
         .map(_.adviceText)
     ).map(_.headOption)
+
+  private val tradeConfigSchema = quote {
+    querySchema[TradeConfig](
+      "data.trade_config",
+      _.isEnabled     -> "is_enabled",
+      _.llmPromptFmId -> "llm_prompt_fm_id",
+      _.volumeUsdt    -> "volume_usdt",
+      _.tpPrcnt       -> "tp_prcnt",
+      _.slPrcnt       -> "sl_prcnt"
+    )
+  }
+
+  override def getTradeConfig: ZIO[DataSource, SQLException, Option[TradeConfig]] =
+    run(tradeConfigSchema).map(_.headOption)
+
+  private val llmAdviceLastSchema = quote {
+    querySchema[LlmAdviceLast](
+      "data.llm_advice",
+      _.llmPromptFmId -> "llm_prompt_fm_id",
+      _.tsDb          -> "ts_db",
+      _.adviceText    -> "advice_text"
+    )
+  }
+
+  override def getLastLlmAdvice(promptId: Int): ZIO[DataSource, SQLException, Option[LlmAdviceLast]] =
+    run(
+      llmAdviceLastSchema
+        .filter(_.llmPromptFmId == lift(promptId))
+        .sortBy(_.id)(Ord.desc)
+        .take(1)
+    ).map(_.headOption)
+
+  override def isLlmPromptEnabled(promptId: Int): ZIO[DataSource, SQLException, Boolean] =
+    run(
+      llmPromptsSchema
+        .filter(_.id == lift(promptId))
+        .map(_.isEnabled)
+    ).map(_.headOption.getOrElse(false))
+
+  override def getLastFuturesPrice(
+    symbol: String,
+    maxAgeMinutes: Int
+  ): ZIO[DataSource, SQLException, Option[BigDecimal]] = {
+    val q = quote {
+      sql"""select coalesce(fd.mark_price, fd.last_price) as price
+             from data.futures_data fd
+             where fd.id_symbol = (select sf.id
+                                     from data.symbol_futures sf
+                                    where sf.code = ${lift(symbol)})
+               and fd.ts_db > (localtimestamp - make_interval(mins => ${lift(maxAgeMinutes)}))
+               and coalesce(fd.mark_price, fd.last_price) > 0
+             order by fd.id desc
+             limit 1""".as[Query[BigDecimal]]
+    }
+    run(q).map(_.headOption)
+  }
+
+  private val llmAdviceTradeLogSchema = quote {
+    querySchema[LlmAdviceTradeLogInsert](
+      "data.llm_advice_trade_log",
+      _.idLlmAdvice -> "id_llm_advice",
+      _.orderType   -> "order_type",
+      _.qtyBasic    -> "qty_basic",
+      _.qtyUsdt     -> "qty_usdt",
+      _.takeProfit  -> "take_profit",
+      _.stopLoss    -> "stop_loss",
+      _.tpTriggerBy -> "tp_trigger_by",
+      _.slTriggerBy -> "sl_trigger_by",
+      _.tpOrderType -> "tp_order_type",
+      _.slOrderType -> "sl_order_type"
+    )
+  }
+
+  override def hasLlmAdviceTradeLog(idLlmAdvice: Int): ZIO[DataSource, SQLException, Boolean] =
+    run(
+      llmAdviceTradeLogSchema
+        .filter(_.idLlmAdvice == lift(idLlmAdvice))
+        .map(_.id)
+    ).map(_.nonEmpty)
+
+  override def insertLlmAdviceTradeLog(row: LlmAdviceTradeLogInsert): ZIO[DataSource, SQLException, Unit] =
+    run(
+      llmAdviceTradeLogSchema
+        .insertValue(lift(row))
+        .returningGenerated(_.id)
+    ).unit
+
+  override def getLastLlmAdviceIdForPosition(
+    symbol: String,
+    side: String
+  ): ZIO[DataSource, SQLException, Option[Int]] = {
+    val q = quote {
+      sql"""select l.id_llm_advice
+             from data.llm_advice_trade_log l
+            where l.symbol = ${lift(symbol)}
+              and lower(l.side) = lower(${lift(side)})
+              and l.res like 'OK%'
+            order by l.id desc
+            limit 1""".as[Query[Int]]
+    }
+    run(q).map(_.headOption)
+  }
 
   private val futuresPositionSchema = quote {
     querySchema[FuturesPositionInsert](
@@ -948,6 +1072,53 @@ final class PostgresqlService extends DatabaseService {
       id <- run(symbolFutures.filter(_.code == lift(code)).map(_.id))
     } yield id.head
 
+  override def saveSymbolFuturesInfo(items: List[SymbolFuturesInfoInsert]): ZIO[DataSource, SQLException, Unit] =
+    ZIO
+      .when(items.nonEmpty) {
+        val unique = items.groupBy(_.code).values.map(_.last).toList
+        val codes  = unique.map(_.code)
+        for {
+          // Instrument info is keyed by symbol code in Bybit; ensure every code exists before inserting the FK row.
+          _     <- run(quote {
+            liftQuery(codes).foreach { code =>
+              symbolFutures.insert(_.code -> code).onConflictIgnore(_.code)
+            }
+          })
+          idMap <- run(quote {
+            symbolFutures
+              .filter(s => liftQuery(codes).contains(s.code))
+              .map(s => (s.code, s.id))
+          }).map(_.toMap)
+          ts     = Timestamp.from(Instant.now())
+          rows   = unique.flatMap { item =>
+            idMap.get(item.code).map { idSymbol =>
+              SymbolFuturesInfoRow(
+                idSymbol = idSymbol,
+                symbolType = item.symbolType,
+                fullName = item.fullName,
+                underlyingTicker = item.underlyingTicker,
+                marketRegion = item.marketRegion,
+                tsDb = ts
+              )
+            }
+          }
+          _     <- run(quote {
+            liftQuery(rows).foreach { row =>
+              symbolFuturesInfoSchema
+                .insertValue(row)
+                .onConflictUpdate(_.idSymbol)(
+                  (t, e) => t.symbolType       -> e.symbolType,
+                  (t, e) => t.fullName         -> e.fullName,
+                  (t, e) => t.underlyingTicker -> e.underlyingTicker,
+                  (t, e) => t.marketRegion     -> e.marketRegion,
+                  (t, e) => t.tsDb             -> e.tsDb
+                )
+            }
+          })
+        } yield ()
+      }
+      .unit
+
   override def saveFuturesPositions(positions: List[FuturesPositionInsert]): ZIO[DataSource, SQLException, Unit] =
     ZIO
       .when(positions.nonEmpty)(
@@ -990,9 +1161,15 @@ final class PostgresqlService extends DatabaseService {
        |         fd.last_price     as price_now,
        |         fd.open_interest_value as oi_now
        |  from data.futures_data fd
+       |  join data.symbol_futures sf       on sf.id = fd.id_symbol
+       |  join data.symbol_futures_info sfi on sfi.id_symbol = fd.id_symbol
        |  where fd.ts_db >= (localtimestamp - make_interval(mins => $windowMin))
        |    and fd.last_price        is not null
        |    and fd.open_interest_value is not null
+       |    and sfi.symbol_type in ('', 'innovation')
+       |    and sf.code not like 'XAUT%'
+       |    and sf.code not like 'PAXG%'
+       |    and sf.code !~ '-'
        |  order by fd.id_symbol, fd.ts_db desc
        |),
        |tot_oi as (

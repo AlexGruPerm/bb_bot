@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.llm_advice_trade_log.xml">
+
+    <changeSet id="2026-12-17-1-create-llm-advice-trade-log" author="yakushev">
+        <sql>
+            create table data.llm_advice_trade_log (
+              id             bigserial   not null,
+              ts_db          timestamp   default localtimestamp not null,
+              id_llm_advice  int4        not null
+                constraint fk_llm_advice_trade_log_advice references data.llm_advice(id),
+              symbol         text        not null,
+              category       text        not null default 'linear',
+              side           varchar(8)  not null,
+              order_type     varchar(16) not null default 'Market',
+              qty_basic      numeric     null,
+              qty_usdt       numeric     null,
+              take_profit    text        null,
+              stop_loss      text        null,
+              tp_trigger_by  text        null,
+              sl_trigger_by  text        null,
+              tp_order_type  text        null,
+              sl_order_type  text        null,
+              res            text        not null,
+              constraint llm_advice_trade_log_pkey primary key (id),
+              constraint uk_llm_advice_trade_log_advice unique (id_llm_advice),
+              constraint ch_llm_advice_trade_log_side check (side in ('Buy', 'Sell')),
+              constraint ch_llm_advice_trade_log_order_type check (order_type in ('Market', 'Limit'))
+            );
+            create index idx_llm_advice_trade_log_ts on data.llm_advice_trade_log(ts_db desc);
+            comment on table data.llm_advice_trade_log is 'One attempt to open a futures position per llm_advice row.';
+            comment on column data.llm_advice_trade_log.qty_basic is 'Order size in base coin (e.g. ETH)';
+            comment on column data.llm_advice_trade_log.qty_usdt is 'Margin in USDT (trade_config.volume_usdt)';
+            comment on column data.llm_advice_trade_log.res is 'OK orderId=&lt;id> on success or ERROR: &lt;message>';
+        </sql>
+        <comment>Create log of automatic futures trade attempts per LLM advice</comment>
+    </changeSet>
+
+</databaseChangeLog>

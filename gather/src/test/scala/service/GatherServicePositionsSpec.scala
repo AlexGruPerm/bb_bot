@@ -73,9 +73,17 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
     override def isWrapperFor(iface: Class[_]): Boolean                                 = false
   }
 
-  private final case class Saved(open: List[FuturesPositionInsert], closed: List[FuturesPositionClosedInsert])
+  private final case class Saved(
+    open: List[FuturesPositionInsert],
+    closed: List[FuturesPositionClosedInsert],
+    info: List[SymbolFuturesInfoInsert] = Nil
+  )
 
-  private def stubByBit(positions: List[PositionInfo], closed: List[ClosedPnlItem]): ByBitService =
+  private def stubByBit(
+    positions: List[PositionInfo],
+    closed: List[ClosedPnlItem],
+    instruments: List[InstrumentInfo] = Nil
+  ): ByBitService =
     new ByBitService {
       private val positionsResp = ApiRespPositions(
         retCode = 0,
@@ -118,6 +126,15 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
         ZIO.dieMessage("not used")
       override def getFuturesData(): ZIO[Scope with Client, Throwable, FuturesDataResult]                  =
         ZIO.dieMessage("not used")
+      override def setLeverage(symbol: String, leverage: Int): ZIO[Scope with Client, Throwable, Unit]     =
+        ZIO.dieMessage("not used")
+      override def getInstrumentsInfo(symbol: String): ZIO[Scope with Client, Throwable, InstrumentInfo]   =
+        ZIO.dieMessage("not used")
+      override def getAllInstrumentsInfo(): ZIO[Scope with Client, Throwable, List[InstrumentInfo]]        =
+        ZIO.succeed(instruments)
+      override def orderCreateFutures(
+        req: FuturesOrderRequest
+      ): ZIO[Scope with Client, Throwable, ApiRespCreateOrderFutures] = ZIO.dieMessage("not used")
     }
 
   private def stubDb(saved: Ref[Saved]): DatabaseService =
@@ -134,6 +151,11 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
 
       override def resolveSymbolFuturesId(code: String): ZIO[DataSource, SQLException, Int] =
         ZIO.succeed(idFor(code))
+
+      override def saveSymbolFuturesInfo(
+        items: List[SymbolFuturesInfoInsert]
+      ): ZIO[DataSource, SQLException, Unit] =
+        saved.update(s => s.copy(info = s.info ++ items)).unit
 
       override def getFuturesPositionsConfig: ZIO[DataSource, SQLException, Option[FuturesPositionsConfig]] =
         ZIO.none
@@ -216,6 +238,17 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
       override def upsertUser(user: UsersInsert): ZIO[DataSource, SQLException, Unit]                               = ZIO.unit
       override def deactivateUser(tgUserId: Long, reason: String): ZIO[DataSource, SQLException, Unit]              = ZIO.unit
       override def saveTgCommandLog(idUser: Int, command: String): ZIO[DataSource, SQLException, Unit]              = ZIO.unit
+      override def getTradeConfig: ZIO[DataSource, SQLException, Option[TradeConfig]]                               = ZIO.none
+      override def getLastLlmAdvice(promptId: Int): ZIO[DataSource, SQLException, Option[LlmAdviceLast]]            = ZIO.none
+      override def isLlmPromptEnabled(promptId: Int): ZIO[DataSource, SQLException, Boolean]                        = ZIO.succeed(false)
+      override def getLastFuturesPrice(
+        symbol: String,
+        maxAgeMinutes: Int
+      ): ZIO[DataSource, SQLException, Option[BigDecimal]] = ZIO.none
+      override def hasLlmAdviceTradeLog(idLlmAdvice: Int): ZIO[DataSource, SQLException, Boolean]                   = ZIO.succeed(false)
+      override def insertLlmAdviceTradeLog(
+        row: LlmAdviceTradeLogInsert
+      ): ZIO[DataSource, SQLException, Unit] = ZIO.unit
     }
 
   private def logLevels: ZLayer[Any, Nothing, LogLevelService] =
@@ -227,17 +260,19 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
 
   private def run(
     positions: List[PositionInfo],
-    closed: List[ClosedPnlItem]
+    closed: List[ClosedPnlItem],
+    instruments: List[InstrumentInfo] = Nil
   )(
-    effect: GatherService => ZIO[app.CommonGatherPosEnv, Throwable, Unit]
+    effect: GatherService => ZIO[app.CommonGatherPosEnv with SymbolsService, Throwable, Unit]
   ): ZIO[Any, Throwable, Saved] =
     for {
       ref <- Ref.make(Saved(Nil, Nil))
       gs   = new GatherServiceLive(stubDb(ref))
       _   <- effect(gs).provide(
         ZLayer.succeed[GatherService](gs),
-        ZLayer.succeed(stubByBit(positions, closed)),
+        ZLayer.succeed(stubByBit(positions, closed, instruments)),
         ZLayer.succeed[DataSource](UnusedDataSource),
+        SymbolsService.layer,
         logLevels
       )
       out <- ref.get
@@ -271,6 +306,27 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
       test("a record with an unknown side is skipped instead of failing the poll") {
         run(List(openPosition.copy(side = "Unknown")), Nil)(_.saveFuturesPositions()).map { saved =>
           assertTrue(saved.open.isEmpty)
+        }
+      },
+      test("saveSymbolFuturesInfo maps instrument metadata and normalizes blank text to None") {
+        val instrument = InstrumentInfo(
+          symbol = "NVDAUSDT",
+          lotSizeFilter = LotSizeFilter(qtyStep = "0.01", minOrderQty = Some("0.01"), minNotionalValue = Some("5")),
+          priceFilter = PriceFilter(tickSize = "0.01"),
+          symbolType = Some("stock"),
+          fullName = Some("  NVIDIA  "),
+          underlyingTicker = Some("NVDA"),
+          marketRegion = Some("  ")
+        )
+        run(Nil, Nil, List(instrument))(_.saveSymbolFuturesInfo()).map { saved =>
+          assertTrue(
+            saved.info.size == 1,
+            saved.info.head.code == "NVDAUSDT",
+            saved.info.head.symbolType == "stock",
+            saved.info.head.fullName.contains("NVIDIA"),
+            saved.info.head.underlyingTicker.contains("NVDA"),
+            saved.info.head.marketRegion.isEmpty
+          )
         }
       }
     )

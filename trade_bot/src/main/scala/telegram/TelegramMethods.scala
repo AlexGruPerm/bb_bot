@@ -223,11 +223,7 @@ trait TelegramMethods {
     )
 
   def sendPositionsPnlAlert(message: String): Task[Unit] =
-    sendToActiveAdmins(
-      s"""<b>Positions PnL alert</b>
-         |${escapeHtml(message)}
-         |""".stripMargin
-    )
+    sendToActiveAdmins(escapeHtml(message))
 
   /**
    * Broadcasts an LLM advice with a diagnostics header: the LLM prompt id (data.llm_advice.llm_prompt_fm_id) and the
