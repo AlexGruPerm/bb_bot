@@ -1015,7 +1015,7 @@ final class PostgresqlService extends DatabaseService {
   override def saveFuturesEmaAdxStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit] = {
     val q = quote {
       sql"""insert into data.futures_ema_adx_stats (
-                       ts_db, id_symbol, price, current_price,
+                       ts_db, id_symbol, current_price,
                        ema12, ema26, ema50, trade_direction, adx_14)
             with last_price as (
                 select fd.id_symbol,
@@ -1028,7 +1028,6 @@ final class PostgresqlService extends DatabaseService {
             )
             select e12.ts_db,
                    lp.id_symbol,
-                   e12.price,
                    lp.current_price,
                    e12.ema,
                    e26.ema,

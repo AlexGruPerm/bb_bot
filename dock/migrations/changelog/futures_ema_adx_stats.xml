@@ -11,7 +11,6 @@
                 ts_db           timestamp not null,
                 saved_ts        timestamp default localtimestamp not null,
                 id_symbol       int4 not null references data.symbol_futures(id),
-                price           numeric,
                 current_price   numeric,
                 ema12           numeric,
                 ema26           numeric,
