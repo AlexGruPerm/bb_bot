@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_ema_adx_stats.xml">
+
+    <changeSet id="2026-12-24-4-create-futures-ema-adx-stats" author="yakushev">
+        <sql>
+            create table if not exists data.futures_ema_adx_stats (
+                id              bigserial primary key,
+                ts_db           timestamp not null,
+                saved_ts        timestamp default localtimestamp not null,
+                id_symbol       int4 not null references data.symbol_futures(id),
+                price           numeric,
+                current_price   numeric,
+                ema12           numeric,
+                ema26           numeric,
+                ema50           numeric,
+                trade_direction varchar(16) not null,
+                adx_14          numeric,
+                constraint ch_futures_ema_adx_stats_direction
+                    check (trade_direction in ('up', 'down', 'flat'))
+            );
+            create index if not exists idx_futures_ema_adx_stats_symbol_ts
+                on data.futures_ema_adx_stats (id_symbol, ts_db);
+        </sql>
+        <comment>Create futures EMA/ADX stats snapshot table</comment>
+    </changeSet>
+
+</databaseChangeLog>

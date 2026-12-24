@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_ema.xml">
+
+    <changeSet id="2026-12-24-1-create-futures-ema-function" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            CREATE OR REPLACE FUNCTION data.fn_futures_ema(p_id_symbol integer, p_n integer)
+             RETURNS TABLE (
+                 ts_db timestamp,
+                 price numeric,
+                 ema   numeric
+             )
+             LANGUAGE plpgsql
+             STABLE
+            AS $$
+            /*
+              Latest EMA(p_n) point on 5-minute bars from data.futures_data for one symbol.
+              p_n is limited to 1..50; the primary filter takes only the last 50 five-minute
+              bars (250 minutes from the latest ts_db), so the (id_symbol, ts_db) index is used.
+              Price source: coalesce(mark_price, last_price); the last sample inside each
+              5-minute bucket is taken as the bar price. The first bar is the EMA seed.
+            */
+            DECLARE
+                v_max_ts timestamp;
+            BEGIN
+                IF p_n IS NULL OR p_n < 1 OR p_n > 50 THEN
+                    RAISE EXCEPTION 'p_n must be between 1 and 50, got %', p_n
+                        USING ERRCODE = 'numeric_value_out_of_range';
+                END IF;
+
+                SELECT fd.ts_db
+                  INTO v_max_ts
+                  FROM data.futures_data fd
+                 WHERE fd.id_symbol = p_id_symbol
+                 ORDER BY fd.ts_db DESC
+                 LIMIT 1;
+
+                IF v_max_ts IS NULL THEN
+                    RETURN;
+                END IF;
+
+                RETURN QUERY
+                WITH RECURSIVE bars AS (
+                    SELECT DISTINCT ON (date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01'))
+                           date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01') AS bucket_ts,
+                           coalesce(fd.mark_price, fd.last_price) AS bar_price
+                      FROM data.futures_data fd
+                     WHERE fd.id_symbol = p_id_symbol
+                       AND fd.ts_db >= v_max_ts - INTERVAL '250 minutes'
+                       AND coalesce(fd.mark_price, fd.last_price) > 0
+                     ORDER BY date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01'),
+                              fd.ts_db DESC
+                ),
+                recent AS (
+                    SELECT b.bucket_ts,
+                           b.bar_price
+                      FROM bars b
+                     ORDER BY b.bucket_ts DESC
+                     LIMIT 50
+                ),
+                ordered AS (
+                    SELECT r.bucket_ts,
+                           r.bar_price,
+                           row_number() OVER (ORDER BY r.bucket_ts) AS rn
+                      FROM recent r
+                ),
+                ema AS (
+                    SELECT o.bucket_ts,
+                           o.bar_price,
+                           o.rn,
+                           round(o.bar_price, 12) AS ema_val
+                      FROM ordered o
+                     WHERE o.rn = 1
+                    UNION ALL
+                    SELECT o.bucket_ts,
+                           o.bar_price,
+                           o.rn,
+                           round(o.bar_price * k.alpha + e.ema_val * (1 - k.alpha), 12)
+                      FROM ema e
+                      JOIN ordered o ON o.rn = e.rn + 1
+                     CROSS JOIN (SELECT 2.0::numeric / (p_n + 1) AS alpha) k
+                )
+                SELECT e.bucket_ts,
+                       e.bar_price,
+                       e.ema_val
+                  FROM ema e
+                 ORDER BY e.bucket_ts DESC
+                 LIMIT 1;
+            END;
+            $$;
+        ]]>
+        </sql>
+        <comment>Create function fn_futures_ema (latest EMA point on 5m bars from futures_data)</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-24-2-idx-futures-data-symbol-ts" author="yakushev">
+        <sql>
+            create index if not exists idx_futures_data_id_symbol_ts_db
+                on data.futures_data (id_symbol, ts_db);
+        </sql>
+        <comment>Composite index for per-symbol time series queries on futures_data</comment>
+    </changeSet>
+
+</databaseChangeLog>

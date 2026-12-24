@@ -163,6 +163,12 @@ trait DatabaseService {
    * resolved through data.llm_advice_trade_log.
    */
   def getLastLlmAdviceIdForPosition(symbol: String, side: String): ZIO[DataSource, SQLException, Option[Int]]
+
+  /** Symbols to snapshot EMA/ADX stats for (data.fut_symbols_snap_ema_adx). */
+  def getFutSymbolsSnapEmaAdx: ZIO[DataSource, SQLException, List[Int]]
+
+  /** Saves one latest EMA/ADX snapshot row for the given symbol into data.futures_ema_adx_stats. */
+  def saveFuturesEmaAdxStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit]
 }
 
 object DatabaseService {

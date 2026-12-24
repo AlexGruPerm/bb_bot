@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_adx.xml">
+
+    <changeSet id="2026-12-24-3-create-futures-adx-function" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            CREATE OR REPLACE FUNCTION data.fn_futures_adx(p_id_symbol integer, p_n integer)
+             RETURNS TABLE (
+                 ts_db timestamp,
+                 adx   numeric
+             )
+             LANGUAGE plpgsql
+             STABLE
+            AS $$
+            /*
+              Latest ADX(p_n) point on 5-minute bars built from data.futures_data for one symbol.
+              p_n is limited to 1..50; the primary filter takes only the last 50 five-minute bars
+              (250 minutes from the latest ts_db), so the (id_symbol, ts_db) index is used.
+              5-minute bars are aggregated from 1-minute futures_data samples:
+                open  = first coalesce(mark_price, last_price) in bucket,
+                high  = max, low = min,
+                close = last coalesce(mark_price, last_price) in bucket.
+              ADX uses Wilder smoothing.
+            */
+            DECLARE
+                v_max_ts      timestamp;
+                v_last_ts     timestamp;
+                v_prev_close  numeric;
+                v_prev_high   numeric;
+                v_prev_low    numeric;
+                v_tr_s        numeric := 0;
+                v_plus_s      numeric := 0;
+                v_minus_s     numeric := 0;
+                v_tr_cnt      integer := 0;
+                v_dx_s        numeric := 0;
+                v_dx_cnt      integer := 0;
+                v_tr          numeric;
+                v_up          numeric;
+                v_down        numeric;
+                v_plus        numeric;
+                v_minus       numeric;
+                v_plus_di     numeric;
+                v_minus_di    numeric;
+                v_di_sum      numeric;
+                v_dx          numeric;
+                v_adx         numeric;
+                r             record;
+            BEGIN
+                IF p_n IS NULL OR p_n < 1 OR p_n > 50 THEN
+                    RAISE EXCEPTION 'p_n must be between 1 and 50, got %', p_n
+                        USING ERRCODE = 'numeric_value_out_of_range';
+                END IF;
+
+                SELECT fd.ts_db
+                  INTO v_max_ts
+                  FROM data.futures_data fd
+                 WHERE fd.id_symbol = p_id_symbol
+                 ORDER BY fd.ts_db DESC
+                 LIMIT 1;
+
+                IF v_max_ts IS NULL THEN
+                    RETURN;
+                END IF;
+
+                FOR r IN
+                    SELECT b.bucket_ts,
+                           b.open_p,
+                           b.high_p,
+                           b.low_p,
+                           b.close_p
+                      FROM (
+                          SELECT date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01') AS bucket_ts,
+                                 (array_agg(coalesce(fd.mark_price, fd.last_price) ORDER BY fd.ts_db ASC))[1] AS open_p,
+                                 max(coalesce(fd.mark_price, fd.last_price)) AS high_p,
+                                 min(coalesce(fd.mark_price, fd.last_price)) AS low_p,
+                                 (array_agg(coalesce(fd.mark_price, fd.last_price) ORDER BY fd.ts_db DESC))[1] AS close_p
+                            FROM data.futures_data fd
+                           WHERE fd.id_symbol = p_id_symbol
+                             AND fd.ts_db >= v_max_ts - INTERVAL '250 minutes'
+                             AND coalesce(fd.mark_price, fd.last_price) > 0
+                           GROUP BY date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01')
+                           ORDER BY bucket_ts DESC
+                           LIMIT 50
+                      ) b
+                     ORDER BY b.bucket_ts ASC
+                LOOP
+                    IF v_prev_close IS NULL THEN
+                        v_prev_close := r.close_p;
+                        v_prev_high  := r.high_p;
+                        v_prev_low   := r.low_p;
+                        v_last_ts    := r.bucket_ts;
+                        CONTINUE;
+                    END IF;
+
+                    v_tr := greatest(r.high_p - r.low_p,
+                                     abs(r.high_p - v_prev_close),
+                                     abs(r.low_p - v_prev_close));
+                    v_up := r.high_p - v_prev_high;
+                    v_down := v_prev_low - r.low_p;
+                    v_plus := CASE WHEN v_up > v_down AND v_up > 0 THEN v_up ELSE 0 END;
+                    v_minus := CASE WHEN v_down > v_up AND v_down > 0 THEN v_down ELSE 0 END;
+
+                    v_tr_cnt := v_tr_cnt + 1;
+                    IF v_tr_cnt <= p_n THEN
+                        v_tr_s := v_tr_s + v_tr;
+                        v_plus_s := v_plus_s + v_plus;
+                        v_minus_s := v_minus_s + v_minus;
+                    ELSE
+                        v_tr_s := v_tr_s - (v_tr_s / p_n) + v_tr;
+                        v_plus_s := v_plus_s - (v_plus_s / p_n) + v_plus;
+                        v_minus_s := v_minus_s - (v_minus_s / p_n) + v_minus;
+                    END IF;
+
+                    IF v_tr_cnt >= p_n THEN
+                        v_plus_di := CASE WHEN v_tr_s > 0 THEN 100.0 * v_plus_s / v_tr_s ELSE 0 END;
+                        v_minus_di := CASE WHEN v_tr_s > 0 THEN 100.0 * v_minus_s / v_tr_s ELSE 0 END;
+                        v_di_sum := v_plus_di + v_minus_di;
+                        v_dx := CASE WHEN v_di_sum > 0
+                                     THEN 100.0 * abs(v_plus_di - v_minus_di) / v_di_sum
+                                     ELSE 0 END;
+                        v_dx_cnt := v_dx_cnt + 1;
+                        IF v_dx_cnt <= p_n THEN
+                            v_dx_s := v_dx_s + v_dx;
+                            IF v_dx_cnt = p_n THEN
+                                v_adx := v_dx_s / p_n;
+                            END IF;
+                        ELSE
+                            v_adx := (v_adx * (p_n - 1) + v_dx) / p_n;
+                        END IF;
+                    END IF;
+
+                    v_prev_close := r.close_p;
+                    v_prev_high  := r.high_p;
+                    v_prev_low   := r.low_p;
+                    v_last_ts    := r.bucket_ts;
+                END LOOP;
+
+                IF v_adx IS NULL AND v_dx_cnt > 0 THEN
+                    v_adx := v_dx_s / v_dx_cnt;
+                END IF;
+
+                IF v_adx IS NOT NULL THEN
+                    RETURN QUERY
+                    SELECT v_last_ts AS ts_db,
+                           round(v_adx, 12) AS adx;
+                END IF;
+            END;
+            $$;
+        ]]>
+        </sql>
+        <comment>Create function fn_futures_adx (latest ADX point on 5m bars from futures_data)</comment>
+    </changeSet>
+
+</databaseChangeLog>

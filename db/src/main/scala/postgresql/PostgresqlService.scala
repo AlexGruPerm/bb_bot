@@ -1003,6 +1003,54 @@ final class PostgresqlService extends DatabaseService {
     run(q).map(_.headOption)
   }
 
+  override def getFutSymbolsSnapEmaAdx: ZIO[DataSource, SQLException, List[Int]] = {
+    val q = quote {
+      sql"""select s.id_symbol
+              from data.fut_symbols_snap_ema_adx s
+             order by s.id_symbol""".as[Query[Int]]
+    }
+    ctx.run(q)
+  }
+
+  override def saveFuturesEmaAdxStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit] = {
+    val q = quote {
+      sql"""insert into data.futures_ema_adx_stats (
+                       ts_db, id_symbol, price, current_price,
+                       ema12, ema26, ema50, trade_direction, adx_14)
+            with last_price as (
+                select fd.id_symbol,
+                       coalesce(fd.mark_price, fd.last_price) as current_price
+                  from data.futures_data fd
+                 where fd.id_symbol = ${lift(idSymbol)}
+                   and coalesce(fd.mark_price, fd.last_price) > 0
+                 order by fd.ts_db desc
+                 limit 1
+            )
+            select e12.ts_db,
+                   lp.id_symbol,
+                   e12.price,
+                   lp.current_price,
+                   e12.ema,
+                   e26.ema,
+                   e50.ema,
+                   case
+                       when lp.current_price > e50.ema and e12.ema > e26.ema then 'up'
+                       when lp.current_price < e50.ema and e12.ema < e26.ema then 'down'
+                       else 'flat'
+                   end as trade_direction,
+                   a.adx as adx_14
+              from data.fn_futures_ema(${lift(idSymbol)}, 12) e12
+              join data.fn_futures_ema(${lift(idSymbol)}, 26) e26 using (ts_db)
+              join data.fn_futures_ema(${lift(idSymbol)}, 50) e50 using (ts_db)
+             cross join last_price lp
+              left join data.fn_futures_adx(${lift(idSymbol)}, 14) a
+                on a.ts_db = e12.ts_db
+             order by e12.ts_db desc
+             limit 1""".as[Insert[Long]]
+    }
+    ctx.run(q).unit
+  }
+
   private val futuresPositionSchema = quote {
     querySchema[FuturesPositionInsert](
       "data.futures_position",
