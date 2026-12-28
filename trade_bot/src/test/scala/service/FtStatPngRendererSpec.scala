@@ -53,7 +53,7 @@ object FtStatPngRendererSpec extends ZIOSpecDefault {
       test("renders even when only the TOTAL row is passed") {
         val bytes = FtStatPngRenderer.render("Futures closed positions: ALL", List(totalRow))
         val image = ImageIO.read(new ByteArrayInputStream(bytes))
-        assertTrue(image != null, image.getWidth > 500, image.getHeight < 200)
+        assertTrue(image != null, image.getWidth > 1000, image.getHeight > 200, image.getHeight < 400)
       }
     )
 }
