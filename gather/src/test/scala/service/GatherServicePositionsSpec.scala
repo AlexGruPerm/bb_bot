@@ -264,7 +264,10 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
         side: String
       ): ZIO[DataSource, SQLException, Option[Int]] = ZIO.none
       override def getFutSymbolsSnapTechAnal: ZIO[DataSource, SQLException, List[Int]]                              = ZIO.succeed(Nil)
-      override def saveFuturesTechAnalStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit]                      = ZIO.unit
+      override def saveFuturesTechAnalStat(
+        idSymbol: Int,
+        idLlmAdvice: Int
+      ): ZIO[DataSource, SQLException, Unit] = ZIO.unit
     }
 
   private def logLevels: ZLayer[Any, Nothing, LogLevelService] =

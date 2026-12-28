@@ -1013,10 +1013,10 @@ final class PostgresqlService extends DatabaseService {
     ctx.run(q)
   }
 
-  override def saveFuturesTechAnalStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit] = {
+  override def saveFuturesTechAnalStat(idSymbol: Int, idLlmAdvice: Int): ZIO[DataSource, SQLException, Unit] = {
     val q = quote {
       sql"""insert into data.futures_tech_anal_stats (
-                       ts_db, id_symbol, current_price,
+                       ts_db, id_symbol, id_llm_advice, current_price,
                        ema12, ema26, ema50, trade_direction, adx_14,
                        er_4h, er_4h_signal)
             with last_price as (
@@ -1030,6 +1030,7 @@ final class PostgresqlService extends DatabaseService {
             )
             select e12.ts_db,
                    lp.id_symbol,
+                   ${lift(idLlmAdvice)},
                    lp.current_price,
                    e12.ema,
                    e26.ema,

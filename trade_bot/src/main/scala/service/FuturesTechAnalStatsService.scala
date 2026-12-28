@@ -10,23 +10,27 @@ import javax.sql.DataSource
  * advice is saved, so it never blocks the main advice pipeline.
  */
 trait FuturesTechAnalStatsService {
-  def collect: ZIO[DataSource, Nothing, Unit]
+  def collect(idLlmAdvice: Int): ZIO[DataSource, Nothing, Unit]
 }
 
 final class FuturesTechAnalStatsServiceImpl(db: DatabaseService) extends FuturesTechAnalStatsService {
 
-  override def collect: ZIO[DataSource, Nothing, Unit] =
+  override def collect(idLlmAdvice: Int): ZIO[DataSource, Nothing, Unit] =
     (for {
       ids <- db.getFutSymbolsSnapTechAnal
-      _   <- ZIO.logInfo(s"Futures tech analysis stats: collecting for ${ids.size} symbol(s)")
+      _   <- ZIO.logInfo(
+        s"Futures tech analysis stats: collecting for advice $idLlmAdvice, ${ids.size} symbol(s)"
+      )
       _   <- ZIO.foreachDiscard(ids) { id =>
-        db.saveFuturesTechAnalStat(id).catchAll { e =>
-          ZIO.logError(s"Futures tech analysis stats: symbol $id failed: ${e.getMessage}")
+        db.saveFuturesTechAnalStat(id, idLlmAdvice).catchAll { e =>
+          ZIO.logError(s"Futures tech analysis stats: advice $idLlmAdvice symbol $id failed: ${e.getMessage}")
         }
       }
-      _   <- ZIO.logInfo(s"Futures tech analysis stats: collection finished for ${ids.size} symbol(s)")
+      _   <- ZIO.logInfo(
+        s"Futures tech analysis stats: collection finished for advice $idLlmAdvice, ${ids.size} symbol(s)"
+      )
     } yield ()).catchAll { e =>
-      ZIO.logError(s"Futures tech analysis stats: collection failed: ${e.getMessage}")
+      ZIO.logError(s"Futures tech analysis stats: advice $idLlmAdvice collection failed: ${e.getMessage}")
     }
 }
 

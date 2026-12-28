@@ -41,4 +41,28 @@
         <comment>Rename fut_symbols_snap_ema_adx to fut_symbols_snap_tech_anal</comment>
     </changeSet>
 
+    <changeSet id="2026-12-29-1-add-id-llm-advice-to-tech-anal-stats" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            ALTER TABLE data.futures_tech_anal_stats
+                ADD COLUMN IF NOT EXISTS id_llm_advice int4;
+
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint WHERE conname = 'fk_futures_tech_anal_stats_llm_advice'
+                ) THEN
+                    ALTER TABLE data.futures_tech_anal_stats
+                        ADD CONSTRAINT fk_futures_tech_anal_stats_llm_advice
+                        FOREIGN KEY (id_llm_advice) REFERENCES data.llm_advice(id);
+                END IF;
+            END $$;
+
+            CREATE INDEX IF NOT EXISTS idx_futures_tech_anal_stats_llm_advice
+                ON data.futures_tech_anal_stats (id_llm_advice);
+        ]]>
+        </sql>
+        <comment>Link futures_tech_anal_stats rows to the LLM advice that triggered the snapshot</comment>
+    </changeSet>
+
 </databaseChangeLog>

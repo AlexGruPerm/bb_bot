@@ -128,7 +128,7 @@ final class LlmAdviceSchedulerLive(
       case Some((advice, adviceText)) =>
         for {
           id <- db.insertLlmAdvice(prompt.id, advice, adviceText)
-          _  <- techAnalStats.collect.forkDaemon.unit
+          _  <- techAnalStats.collect(id).forkDaemon.unit
           _  <- db.insertLlmAdviceSourceResponse(Some(id), request, rawResponse)
           _  <- db.markLlmAdviceSent(id)
           _  <- futuresTrader.onNewAdvice(id, prompt.id, advice, adviceText)

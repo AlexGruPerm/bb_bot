@@ -177,8 +177,8 @@ trait DatabaseService {
   /** Symbols to snapshot technical analysis stats for (data.fut_symbols_snap_tech_anal). */
   def getFutSymbolsSnapTechAnal: ZIO[DataSource, SQLException, List[Int]]
 
-  /** Saves one latest EMA/ADX/ER snapshot row for the given symbol into data.futures_tech_anal_stats. */
-  def saveFuturesTechAnalStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit]
+  /** Saves one latest EMA/ADX/ER snapshot row for the given symbol linked to the LLM advice. */
+  def saveFuturesTechAnalStat(idSymbol: Int, idLlmAdvice: Int): ZIO[DataSource, SQLException, Unit]
 }
 
 object DatabaseService {
