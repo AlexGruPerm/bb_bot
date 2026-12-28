@@ -3,6 +3,8 @@ package service
 import model.{
   Ask,
   GetCommonBalance,
+  GetFtStat,
+  GetFtStatInvalid,
   GetLlmAdviceDescr,
   GetLlmAdviceDescrInvalid,
   GetSymbolsBalance,
@@ -76,6 +78,28 @@ final class CommunicationServiceLive(queue: Queue[Ask], tg: TelegramService, db:
         tg.sendErrorMessage(
           GetViewDeepInvalid(args, user),
           s"Invalid parameters [$args] Try /getViewDeep 15 10 (where 15 - interval, 10 - deep bars)",
+          user
+        )
+      case GetFtStat(days, user)                                                                 =>
+        db.getFuturesClosedDailyStats(days.getOrElse(0))
+          .foldZIO(
+            err =>
+              tg.sendErrorMessage(
+                GetFtStat(days, user),
+                s"Error receiving ftstat: ${err.getMessage}",
+                user
+              ),
+            rows => {
+              val title    = days.fold("Futures closed positions: ALL")(d => s"Futures closed positions: last $d day(s)")
+              val fileName = days.fold("ftstat_all.png")(d => s"ftstat_last_${d}d.png")
+              val png      = FtStatPngRenderer.render(title, rows)
+              tg.sendFtStatPng(png, fileName, title, user)
+            }
+          )
+      case GetFtStatInvalid(args, user)                                                          =>
+        tg.sendErrorMessage(
+          GetFtStatInvalid(args, user),
+          s"Invalid parameters [$args] Try /ftstat or /ftstat N (where N is integer 1..60 days)",
           user
         )
       case SendAdminErrorLog(message)                                                            => tg.sendAdminErrorMessage(message)

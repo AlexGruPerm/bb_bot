@@ -2,8 +2,8 @@ package telegram
 
 import bybit_model.{ AdviceToUser, AdviceToUserKey, CommonWalletBalance, SymbolsBalance, ViewDeepLine }
 import com.bot4s.telegram.cats.TelegramBot
-import com.bot4s.telegram.methods.{ ParseMode, SendMessage }
-import com.bot4s.telegram.models.User
+import com.bot4s.telegram.methods.{ ParseMode, SendDocument, SendMessage }
+import com.bot4s.telegram.models.{ InputFile, User }
 import model.Ask
 import service.UsersService
 import zio.{ Task, UIO, ZIO }
@@ -137,6 +137,7 @@ trait TelegramMethods {
                    |/gvd X Y             - alias for getViewDeep
                    |/getViewDeep_15_10   - Fixed parameters: 15 minutes, 10 bars
                    |/get_hold_descr_X    - explanation of a "hold" advice, where X - advice id
+                   |/ftstat [N]          - closed futures PnL stats PNG (N last days, 1..60; empty = all-time TOTAL)
                    |
                    |/help - help page
                    |
@@ -155,6 +156,7 @@ trait TelegramMethods {
                    |/gvd X Y             - alias for getViewDeep
                    |/getViewDeep_15_10   - Fixed parameters: 15 minutes, 10 bars
                    |/get_hold_descr_X    - explanation of a "hold" advice, where X - advice id
+                   |/ftstat [N]          - closed futures PnL stats PNG (N last days, 1..60; empty = all-time TOTAL)
                    |
                    |/help - help page
                    |
@@ -206,6 +208,15 @@ trait TelegramMethods {
 
   def sendViewDeep(interval: String, deep_bars: Int, vd_data: List[ViewDeepLine], user: User): Task[Unit] =
     formatViewDeep(interval, deep_bars, vd_data).flatMap(sendToUser(user.id, _))
+
+  def sendFtStatPng(png: Array[Byte], fileName: String, caption: String, user: User): Task[Unit] =
+    request(
+      SendDocument(
+        chatId = user.id,
+        document = InputFile(fileName, png),
+        caption = Some(caption)
+      )
+    ).unit
 
   def sendErrorMessage(command: Ask, message: String, user: User): Task[Unit] =
     sendToUser(

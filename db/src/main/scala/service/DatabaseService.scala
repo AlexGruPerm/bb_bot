@@ -10,6 +10,7 @@ import bybit_model.{
   CurrentCandle,
   DbUser,
   ErrorLog,
+  FuturesClosedDailyStat,
   FuturesDataResult,
   FuturesHeavySymbolRow,
   FuturesMetrics,
@@ -179,6 +180,12 @@ trait DatabaseService {
 
   /** Saves one latest EMA/ADX/ER snapshot row for the given symbol linked to the LLM advice. */
   def saveFuturesTechAnalStat(idSymbol: Int, idLlmAdvice: Int): ZIO[DataSource, SQLException, Unit]
+
+  /**
+   * Closed positions report for /ftstat. daysBack = 0: TOTAL row only over all data after 2026-12-21 15:00; daysBack =
+   * 1..60: TOTAL + daily rows for the last daysBack calendar days (still bounded by the same hard start date).
+   */
+  def getFuturesClosedDailyStats(daysBack: Int): ZIO[DataSource, SQLException, List[FuturesClosedDailyStat]]
 }
 
 object DatabaseService {

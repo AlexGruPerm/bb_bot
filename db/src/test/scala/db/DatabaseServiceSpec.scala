@@ -326,6 +326,53 @@ object DatabaseServiceSpec extends ZIOSpecDefault {
               s"select closed_pnl from data.futures_position_closed where id_symbol_futures = $id"
             )
           } yield assertTrue(cnt == 1L, pnl.exists(_.startsWith("10")))).ensuring(cleanup)
+        },
+        test("getFuturesClosedDailyStats returns TOTAL row and daily rows for last N days") {
+          val code    = "TESTFTSTATUSDT"
+          val cleanup = SqlSupport.cleanup(
+            s"delete from data.futures_position_closed where id_symbol_futures in " +
+              s"(select id from data.symbol_futures where code = '$code');" +
+              s" delete from data.symbol_futures where code = '$code'"
+          )
+          val baseRow = FuturesPositionClosedInsert(
+            idSymbolFutures = 0,
+            side = "Sell",
+            orderId = Some("ftstat-order-1"),
+            orderPrice = Some(BigDecimal("200")),
+            orderType = Some("Market"),
+            execType = Some("Trade"),
+            closedSize = Some(BigDecimal(1)),
+            cumEntryValue = Some(BigDecimal("200")),
+            avgEntryPrice = Some(BigDecimal("200")),
+            cumExitValue = Some(BigDecimal("190")),
+            avgExitPrice = Some(BigDecimal("190")),
+            closedPnl = Some(BigDecimal(10)),
+            leverage = Some(BigDecimal(5)),
+            createdTime = Some(1700000000000L),
+            updatedTime = Some(1700000060000L)
+          )
+          val lossRow = baseRow.copy(
+            orderId = Some("ftstat-order-2"),
+            closedPnl = Some(BigDecimal(-4)),
+            updatedTime = Some(1700000120000L)
+          )
+          (for {
+            _      <- cleanup
+            id     <- db.flatMap(_.resolveSymbolFuturesId(code))
+            _      <- db.flatMap(_.saveFuturesPositionsClosed(List(baseRow.copy(idSymbolFutures = id))))
+            _      <- db.flatMap(_.saveFuturesPositionsClosed(List(lossRow.copy(idSymbolFutures = id))))
+            total  <- db.flatMap(_.getFuturesClosedDailyStats(0))
+            recent <- db.flatMap(_.getFuturesClosedDailyStats(1))
+          } yield assertTrue(
+            total.size == 1,
+            total.head.day.startsWith("TOTAL("),
+            total.head.pnl_prof >= BigDecimal(10),
+            total.head.pnl_loss <= BigDecimal(-4),
+            total.head.cnt_prof >= 1L,
+            total.head.cnt_loss >= 1L,
+            recent.head.day.startsWith("TOTAL("),
+            recent.exists(r => r.day.matches("\\d{4}-\\d{2}-\\d{2}"))
+          )).ensuring(cleanup)
         }
       ),
       suite("users deactivation")(

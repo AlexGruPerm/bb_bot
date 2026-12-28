@@ -62,3 +62,13 @@ final case class GetLlmAdviceDescr(adviceId: Int, user: User) extends Ask {
 final case class GetLlmAdviceDescrInvalid(args: String, user: User) extends Ask {
   override def cmd: String = s"/get_hold_descr $args"
 }
+
+/** Closed futures positions statistics report (/ftstat or /ftstat N, N days back). */
+final case class GetFtStat(days: Option[Int], user: User) extends Ask {
+  override def cmd: String = days.fold("/ftstat")(d => s"/ftstat $d")
+}
+
+/** Invalid /ftstat invocation (non-integer, out of range or too many arguments). */
+final case class GetFtStatInvalid(args: String, user: User) extends Ask {
+  override def cmd: String = s"/ftstat $args"
+}

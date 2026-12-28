@@ -15,6 +15,7 @@ import bybit_model.{
   CurrentCandle,
   DbUser,
   ErrorLog,
+  FuturesClosedDailyStat,
   FuturesDataResult,
   FuturesDataRow,
   FuturesHeavySymbolRow,
@@ -1074,6 +1075,73 @@ final class PostgresqlService extends DatabaseService {
              limit 1""".as[Insert[Long]]
     }
     ctx.run(q).unit
+  }
+
+  override def getFuturesClosedDailyStats(
+    daysBack: Int
+  ): ZIO[DataSource, SQLException, List[FuturesClosedDailyStat]] = {
+    val days = if (daysBack <= 0) 0 else daysBack
+    val q    = quote {
+      sql"""
+        WITH base AS (
+            SELECT date_trunc('day', fpc.ts_db) AS day_ts,
+                   grouping(date_trunc('day', fpc.ts_db)) AS is_total,
+                   count(DISTINCT date_trunc('day', fpc.ts_db)) AS days_cnt,
+                   coalesce(sum(fpc.closed_pnl) FILTER (WHERE fpc.closed_pnl > 0), 0) AS pnl_prof,
+                   coalesce(sum(fpc.closed_pnl) FILTER (WHERE fpc.closed_pnl < 0), 0) AS pnl_loss,
+                   count(*) FILTER (WHERE fpc.closed_pnl > 0) AS cnt_prof,
+                   count(*) FILTER (WHERE fpc.closed_pnl < 0) AS cnt_loss,
+                   count(*) AS cnt_sum
+              FROM data.futures_position_closed fpc
+             WHERE fpc.ts_db > '2026-12-21 15:00:00.000'::timestamp
+               AND (${lift(days)} = 0
+                    OR fpc.ts_db >= date_trunc('day', localtimestamp)
+                                     - make_interval(days => ${lift(days)} - 1))
+             GROUP BY GROUPING SETS (
+                 (date_trunc('day', fpc.ts_db)),
+                 ()
+             )
+        ),
+        res AS (
+            SELECT CASE
+                       WHEN b.is_total = 1 THEN 'TOTAL(' || b.days_cnt || ' days)'
+                       ELSE to_char(b.day_ts, 'YYYY-MM-DD')
+                   END AS day,
+                   b.is_total,
+                   b.day_ts,
+                   round(b.pnl_prof, 2) AS pnl_prof,
+                   round(b.pnl_loss, 2) AS pnl_loss,
+                   round(b.pnl_prof + b.pnl_loss, 2) AS pnl_sum,
+                   b.cnt_prof,
+                   b.cnt_loss,
+                   b.cnt_sum,
+                   round((b.pnl_prof + b.pnl_loss) / nullif(b.cnt_sum, 0), 2) AS pnl_per_order,
+                   round(100.0 * b.cnt_prof / nullif(b.cnt_sum, 0), 1) AS percent_prof_orders,
+                   round(100.0 * b.cnt_loss / nullif(b.cnt_sum, 0), 1) AS percent_loss_orders,
+                   round(b.pnl_prof / nullif(b.cnt_prof, 0), 2) AS avg_pnl_prof_orders,
+                   round(b.pnl_loss / nullif(b.cnt_loss, 0), 2) AS avg_pnl_loss_orders,
+                   round((b.pnl_prof + b.pnl_loss) / nullif(b.cnt_sum, 0), 2) AS avg_pnl
+              FROM base b
+             WHERE ${lift(days)} > 0 OR b.is_total = 1
+        )
+        SELECT day,
+               pnl_prof,
+               pnl_loss,
+               pnl_sum,
+               cnt_prof,
+               cnt_loss,
+               cnt_sum,
+               pnl_per_order,
+               percent_prof_orders,
+               percent_loss_orders,
+               avg_pnl_prof_orders,
+               avg_pnl_loss_orders,
+               avg_pnl
+          FROM res
+         ORDER BY is_total DESC, day_ts DESC
+      """.as[Query[FuturesClosedDailyStat]]
+    }
+    ctx.run(q)
   }
 
   private val futuresPositionSchema = quote {

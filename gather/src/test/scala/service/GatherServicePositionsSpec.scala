@@ -268,6 +268,9 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
         idSymbol: Int,
         idLlmAdvice: Int
       ): ZIO[DataSource, SQLException, Unit] = ZIO.unit
+      override def getFuturesClosedDailyStats(
+        daysBack: Int
+      ): ZIO[DataSource, SQLException, List[bybit_model.FuturesClosedDailyStat]] = ZIO.succeed(Nil)
     }
 
   private def logLevels: ZLayer[Any, Nothing, LogLevelService] =

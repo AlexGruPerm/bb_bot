@@ -7,6 +7,8 @@ import com.bot4s.telegram.models.{ Message, User }
 import model.{
   Ask,
   GetCommonBalance,
+  GetFtStat,
+  GetFtStatInvalid,
   GetLlmAdviceDescr,
   GetLlmAdviceDescrInvalid,
   GetSymbolsBalance,
@@ -122,6 +124,41 @@ trait TelegramCommands {
       msg.from match {
         case Some(u) => putToQueue(GetCommonBalance(u)) *> putToQueue(GetSymbolsBalance(u))
         case None    => ZIO.unit
+      }
+    }
+  }
+
+  private val MaxFtStatDays = 60
+
+  /** /ftstat has no arguments (all-time TOTAL), or exactly one integer day count in 1..60. */
+  private def parseFtStatDays(args: Seq[String]): Either[String, Option[Int]] =
+    args match {
+      case Seq()    => Right(None)
+      case Seq(arg) =>
+        scala.util.Try(arg.toInt).toOption match {
+          case Some(days) if days >= 1 && days <= MaxFtStatDays => Right(Some(days))
+          case _                                                => Left(arg)
+        }
+      case _        => Left(args.mkString(" "))
+    }
+
+  onCommand("/ftstat") { implicit msg =>
+    withArgs { case args =>
+      parseFtStatDays(args) match {
+        case Right(days)   =>
+          processCommand(cmd = days.fold("/ftstat")(d => s"/ftstat $d"), requiresAdmin = false) {
+            msg.from match {
+              case Some(u) => putToQueue(GetFtStat(days, u))
+              case None    => ZIO.unit
+            }
+          }
+        case Left(badArgs) =>
+          processCommand(cmd = s"/ftstat $badArgs", requiresAdmin = false) {
+            msg.from match {
+              case Some(u) => putToQueue(GetFtStatInvalid(badArgs, u))
+              case None    => ZIO.unit
+            }
+          }
       }
     }
   }
