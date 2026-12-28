@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_er_boundaries.xml">
+
+    <changeSet id="2026-12-28-2-create-er-boundaries-function" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            CREATE OR REPLACE FUNCTION data.get_er_boundaries_trend_flat(p_id_symbol integer, p_er_deep integer)
+             RETURNS TABLE (
+                 id_symbol integer,
+                 er_deep   integer,
+                 er_points bigint,
+                 p50       numeric,
+                 p70       numeric
+             )
+             LANGUAGE plpgsql
+             STABLE
+            AS $$
+            /*
+              Computes Kaufman Efficiency Ratio (ER) over all available 5-minute bars from
+              data.futures_data for one symbol and returns the 50th and 70th percentiles of
+              the ER distribution. p_er_deep is the ER window in 5-minute bars (e.g. 48 = 4h).
+              Boundaries for regime filtering:
+                ER < p50  -> flat
+                ER > p70  -> trend
+            */
+            BEGIN
+                IF p_er_deep IS NULL OR p_er_deep < 1 OR p_er_deep > 1000 THEN
+                    RAISE EXCEPTION 'p_er_deep must be between 1 and 1000, got %', p_er_deep
+                        USING ERRCODE = 'numeric_value_out_of_range';
+                END IF;
+
+                RETURN QUERY EXECUTE format($fmt$
+                    WITH bars AS (
+                        SELECT date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01') AS ts_db,
+                               (array_agg(coalesce(fd.mark_price, fd.last_price)
+                                          ORDER BY fd.ts_db DESC))[1] AS close_p
+                          FROM data.futures_data fd
+                         WHERE fd.id_symbol = $1
+                           AND coalesce(fd.mark_price, fd.last_price) > 0
+                         GROUP BY 1
+                    ),
+                    steps AS (
+                        SELECT ts_db,
+                               close_p,
+                               abs(close_p - lag(close_p) OVER (ORDER BY ts_db)) AS step,
+                               abs(close_p - lag(close_p, %s) OVER (ORDER BY ts_db)) AS net_move
+                          FROM bars
+                    ),
+                    er AS (
+                        SELECT ts_db,
+                               net_move / nullif(
+                                   sum(step) OVER (
+                                       ORDER BY ts_db
+                                       ROWS BETWEEN %s PRECEDING AND CURRENT ROW
+                                   ), 0
+                               ) AS er
+                          FROM steps
+                    )
+                    SELECT $1::integer,
+                           %s::integer,
+                           count(*)::bigint,
+                           round(percentile_cont(0.50) WITHIN GROUP (ORDER BY er)::numeric, 6),
+                           round(percentile_cont(0.70) WITHIN GROUP (ORDER BY er)::numeric, 6)
+                      FROM er
+                     WHERE er IS NOT NULL
+                $fmt$, p_er_deep, p_er_deep - 1, p_er_deep)
+                USING p_id_symbol;
+            END;
+            $$;
+        ]]>
+        </sql>
+        <comment>Create function get_er_boundaries_trend_flat (ER P50/P70 boundaries per symbol)</comment>
+    </changeSet>
+
+</databaseChangeLog>

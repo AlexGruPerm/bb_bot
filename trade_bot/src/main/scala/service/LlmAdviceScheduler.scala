@@ -28,7 +28,7 @@ final class LlmAdviceSchedulerLive(
   llm: LlmClient,
   ask: AskQueueService,
   futuresTrader: FuturesTraderService,
-  emaAdxStats: FuturesEmaAdxStatsService
+  techAnalStats: FuturesTechAnalStatsService
 ) extends LlmAdviceScheduler {
 
   import LlmAdviceScheduler._
@@ -128,7 +128,7 @@ final class LlmAdviceSchedulerLive(
       case Some((advice, adviceText)) =>
         for {
           id <- db.insertLlmAdvice(prompt.id, advice, adviceText)
-          _  <- emaAdxStats.collect.forkDaemon.unit
+          _  <- techAnalStats.collect.forkDaemon.unit
           _  <- db.insertLlmAdviceSourceResponse(Some(id), request, rawResponse)
           _  <- db.markLlmAdviceSent(id)
           _  <- futuresTrader.onNewAdvice(id, prompt.id, advice, adviceText)
@@ -217,7 +217,7 @@ object LlmAdviceScheduler {
       with LlmClient
       with AskQueueService
       with FuturesTraderService
-      with FuturesEmaAdxStatsService,
+      with FuturesTechAnalStatsService,
     Nothing,
     LlmAdviceScheduler
   ] =

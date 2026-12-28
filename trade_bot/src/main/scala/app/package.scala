@@ -6,8 +6,8 @@ import service.{
   AskQueueService,
   CommunicationService,
   DatabaseService,
-  FuturesEmaAdxStatsService,
   FuturesMetricsScheduler,
+  FuturesTechAnalStatsService,
   FuturesTraderService,
   LlmAdviceScheduler,
   PositionsNotifyScheduler,
@@ -45,7 +45,7 @@ package object app {
     with LlmAdviceScheduler
     with PositionsNotifyScheduler
     with FuturesTraderService
-    with FuturesEmaAdxStatsService
+    with FuturesTechAnalStatsService
 
   type ZioDBsSQLExc     = ZIO[DatabaseService with DataSource, SQLException, Unit]
   type ZioDBsReglSQLExc = ZIO[DatabaseService with ReglamentService with DataSource, SQLException, Unit]

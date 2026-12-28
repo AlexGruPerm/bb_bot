@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_er.xml">
+
+    <changeSet id="2026-12-28-1-create-futures-er-function" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            CREATE OR REPLACE FUNCTION data.fn_futures_er(p_id_symbol integer, p_n integer)
+             RETURNS TABLE (
+                 ts_db timestamp,
+                 er    numeric
+             )
+             LANGUAGE plpgsql
+             STABLE
+            AS $$
+            /*
+              Latest Kaufman Efficiency Ratio point on 5-minute bars from data.futures_data:
+                ER = |Close_n - Close_0| / sum(|Close_i - Close_{i-1}|)
+              p_n is limited to 1..50 periods; only the last (p_n + 1) five-minute bars are read,
+              so the (id_symbol, ts_db) index is used.
+              Price source: coalesce(mark_price, last_price); last sample inside each 5-minute bucket.
+            */
+            DECLARE
+                v_max_ts timestamp;
+            BEGIN
+                IF p_n IS NULL OR p_n < 1 OR p_n > 50 THEN
+                    RAISE EXCEPTION 'p_n must be between 1 and 50, got %', p_n
+                        USING ERRCODE = 'numeric_value_out_of_range';
+                END IF;
+
+                SELECT fd.ts_db
+                  INTO v_max_ts
+                  FROM data.futures_data fd
+                 WHERE fd.id_symbol = p_id_symbol
+                 ORDER BY fd.ts_db DESC
+                 LIMIT 1;
+
+                IF v_max_ts IS NULL THEN
+                    RETURN;
+                END IF;
+
+                RETURN QUERY
+                WITH bars AS (
+                    SELECT DISTINCT ON (date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01'))
+                           date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01') AS bucket_ts,
+                           coalesce(fd.mark_price, fd.last_price) AS close_p
+                      FROM data.futures_data fd
+                     WHERE fd.id_symbol = p_id_symbol
+                       AND fd.ts_db >= v_max_ts - make_interval(mins => (p_n + 1) * 5)
+                       AND coalesce(fd.mark_price, fd.last_price) > 0
+                     ORDER BY date_bin('5 minutes', fd.ts_db, TIMESTAMP '1970-01-01'),
+                              fd.ts_db DESC
+                ),
+                recent AS (
+                    SELECT b.bucket_ts,
+                           b.close_p
+                      FROM bars b
+                     ORDER BY b.bucket_ts DESC
+                     LIMIT (p_n + 1)
+                ),
+                calc AS (
+                    SELECT r.bucket_ts,
+                           r.close_p,
+                           count(*) OVER () AS bars_cnt,
+                           first_value(r.close_p) OVER (ORDER BY r.bucket_ts) AS close_0,
+                           last_value(r.close_p) OVER (
+                               ORDER BY r.bucket_ts
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+                           ) AS close_n,
+                           lag(r.close_p) OVER (ORDER BY r.bucket_ts) AS prev_close
+                      FROM recent r
+                ),
+                metrics AS (
+                    SELECT max(c.bucket_ts) AS last_ts,
+                           max(c.bars_cnt) AS bars_cnt,
+                           abs(max(c.close_n) - max(c.close_0)) AS net_move,
+                           sum(abs(c.close_p - c.prev_close))
+                               FILTER (WHERE c.prev_close IS NOT NULL) AS path_len
+                      FROM calc c
+                )
+                SELECT m.last_ts,
+                       CASE
+                           WHEN m.bars_cnt = (p_n + 1) AND m.path_len > 0
+                               THEN round(m.net_move / m.path_len, 12)
+                           ELSE NULL
+                       END
+                  FROM metrics m;
+            END;
+            $$;
+        ]]>
+        </sql>
+        <comment>Create function fn_futures_er (latest Kaufman Efficiency Ratio point on 5m bars from futures_data)</comment>
+    </changeSet>
+
+</databaseChangeLog>

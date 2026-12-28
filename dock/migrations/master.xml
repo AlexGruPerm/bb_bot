@@ -66,4 +66,7 @@ http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
     <include file="changelog/futures_ema.xml" relativeToChangelogFile="true" />
     <include file="changelog/futures_adx.xml" relativeToChangelogFile="true" />
     <include file="changelog/futures_ema_adx_stats.xml" relativeToChangelogFile="true" />
+    <include file="changelog/futures_er.xml" relativeToChangelogFile="true" />
+    <include file="changelog/futures_er_boundaries.xml" relativeToChangelogFile="true" />
+    <include file="changelog/futures_tech_anal.xml" relativeToChangelogFile="true" />
 </databaseChangeLog>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.futures_tech_anal.xml">
+
+    <changeSet id="2026-12-28-3-rename-futures-ema-adx-stats" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            DO $$
+            BEGIN
+                IF to_regclass('data.futures_ema_adx_stats') IS NOT NULL THEN
+                    ALTER TABLE data.futures_ema_adx_stats RENAME TO futures_tech_anal_stats;
+                END IF;
+            END $$;
+        ]]>
+        </sql>
+        <comment>Rename futures_ema_adx_stats to futures_tech_anal_stats</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-28-4-add-er-columns-tech-anal-stats" author="yakushev">
+        <sql>
+            alter table data.futures_tech_anal_stats
+                add column if not exists er_4h numeric,
+                add column if not exists er_4h_signal text;
+        </sql>
+        <comment>Add ER(48) value and signal columns to futures_tech_anal_stats</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-28-5-rename-fut-symbols-snap-tech-anal" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            DO $$
+            BEGIN
+                IF to_regclass('data.fut_symbols_snap_ema_adx') IS NOT NULL THEN
+                    ALTER TABLE data.fut_symbols_snap_ema_adx RENAME TO fut_symbols_snap_tech_anal;
+                END IF;
+            END $$;
+        ]]>
+        </sql>
+        <comment>Rename fut_symbols_snap_ema_adx to fut_symbols_snap_tech_anal</comment>
+    </changeSet>
+
+</databaseChangeLog>

@@ -1003,20 +1003,21 @@ final class PostgresqlService extends DatabaseService {
     run(q).map(_.headOption)
   }
 
-  override def getFutSymbolsSnapEmaAdx: ZIO[DataSource, SQLException, List[Int]] = {
+  override def getFutSymbolsSnapTechAnal: ZIO[DataSource, SQLException, List[Int]] = {
     val q = quote {
       sql"""select s.id_symbol
-              from data.fut_symbols_snap_ema_adx s
+              from data.fut_symbols_snap_tech_anal s
              order by s.id_symbol""".as[Query[Int]]
     }
     ctx.run(q)
   }
 
-  override def saveFuturesEmaAdxStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit] = {
+  override def saveFuturesTechAnalStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit] = {
     val q = quote {
-      sql"""insert into data.futures_ema_adx_stats (
+      sql"""insert into data.futures_tech_anal_stats (
                        ts_db, id_symbol, current_price,
-                       ema12, ema26, ema50, trade_direction, adx_14)
+                       ema12, ema26, ema50, trade_direction, adx_14,
+                       er_4h, er_4h_signal)
             with last_price as (
                 select fd.id_symbol,
                        coalesce(fd.mark_price, fd.last_price) as current_price
@@ -1037,13 +1038,36 @@ final class PostgresqlService extends DatabaseService {
                        when lp.current_price < e50.ema and e12.ema < e26.ema then 'down'
                        else 'flat'
                    end as trade_direction,
-                   a.adx as adx_14
+                   a.adx as adx_14,
+                   er.er as er_4h,
+                   case
+                       when lp.id_symbol = 142 then (case when er.er < 0.13 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 157 then (case when er.er < 0.13 then 'flat' when er.er > 0.20 then 'trand' else '-' end)
+                       when lp.id_symbol = 158 then (case when er.er < 0.14 then 'flat' when er.er > 0.20 then 'trand' else '-' end)
+                       when lp.id_symbol = 241 then (case when er.er < 0.14 then 'flat' when er.er > 0.20 then 'trand' else '-' end)
+                       when lp.id_symbol = 265 then (case when er.er < 0.13 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 279 then (case when er.er < 0.15 then 'flat' when er.er > 0.22 then 'trand' else '-' end)
+                       when lp.id_symbol = 334 then (case when er.er < 0.13 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 365 then (case when er.er < 0.11 then 'flat' when er.er > 0.18 then 'trand' else '-' end)
+                       when lp.id_symbol = 434 then (case when er.er < 0.12 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 444 then (case when er.er < 0.11 then 'flat' when er.er > 0.17 then 'trand' else '-' end)
+                       when lp.id_symbol = 511 then (case when er.er < 0.12 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 672 then (case when er.er < 0.13 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 711 then (case when er.er < 0.14 then 'flat' when er.er > 0.20 then 'trand' else '-' end)
+                       when lp.id_symbol = 746 then (case when er.er < 0.12 then 'flat' when er.er > 0.19 then 'trand' else '-' end)
+                       when lp.id_symbol = 798 then (case when er.er < 0.11 then 'flat' when er.er > 0.18 then 'trand' else '-' end)
+                       when lp.id_symbol = 834 then (case when er.er < 0.14 then 'flat' when er.er > 0.20 then 'trand' else '-' end)
+                       when lp.id_symbol = 849 then (case when er.er < 0.13 then 'flat' when er.er > 0.18 then 'trand' else '-' end)
+                       else '-'
+                   end as er_4h_signal
               from data.fn_futures_ema(${lift(idSymbol)}, 12) e12
               join data.fn_futures_ema(${lift(idSymbol)}, 26) e26 using (ts_db)
               join data.fn_futures_ema(${lift(idSymbol)}, 50) e50 using (ts_db)
              cross join last_price lp
               left join data.fn_futures_adx(${lift(idSymbol)}, 14) a
                 on a.ts_db = e12.ts_db
+              left join data.fn_futures_er(${lift(idSymbol)}, 48) er
+                on er.ts_db = e12.ts_db
              order by e12.ts_db desc
              limit 1""".as[Insert[Long]]
     }
