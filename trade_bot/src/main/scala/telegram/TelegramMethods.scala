@@ -2,7 +2,7 @@ package telegram
 
 import bybit_model.{ AdviceToUser, AdviceToUserKey, CommonWalletBalance, SymbolsBalance, ViewDeepLine }
 import com.bot4s.telegram.cats.TelegramBot
-import com.bot4s.telegram.methods.{ ParseMode, SendDocument, SendMessage }
+import com.bot4s.telegram.methods.{ ParseMode, SendMessage, SendPhoto }
 import com.bot4s.telegram.models.{ InputFile, User }
 import model.Ask
 import service.UsersService
@@ -211,9 +211,9 @@ trait TelegramMethods {
 
   def sendFtStatPng(png: Array[Byte], fileName: String, caption: String, user: User): Task[Unit] =
     request(
-      SendDocument(
+      SendPhoto(
         chatId = user.id,
-        document = InputFile(fileName, png),
+        photo = InputFile(fileName, png),
         caption = Some(caption)
       )
     ).unit
