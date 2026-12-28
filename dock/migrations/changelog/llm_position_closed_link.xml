@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.0.xsd"
+                   logicalFilePath="db.llm_position_closed_link.xml">
+
+    <changeSet id="2026-12-28-6-add-open-order-id-trade-log" author="yakushev">
+        <sql>
+            alter table data.llm_advice_trade_log
+                add column if not exists open_order_id text;
+            update data.llm_advice_trade_log
+               set open_order_id = nullif(split_part(res, 'orderId=', 2), '')
+             where res like 'OK orderId=%'
+               and open_order_id is null;
+            comment on column data.llm_advice_trade_log.open_order_id is 'Opening order id parsed from res (OK orderId=...)';
+        </sql>
+        <comment>Add and backfill open_order_id in llm_advice_trade_log</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-28-7-add-id-trade-log-closed" author="yakushev">
+        <sql>
+            alter table data.futures_position_closed
+                add column if not exists id_trade_log int8;
+            create index if not exists idx_futures_position_closed_id_trade_log
+                on data.futures_position_closed (id_trade_log);
+        </sql>
+        <comment>Add nullable id_trade_log to futures_position_closed</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-28-8-add-fk-closed-trade-log" author="yakushev">
+        <sql splitStatements="false">
+        <![CDATA[
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint WHERE conname = 'fk_futures_position_closed_trade_log'
+                ) THEN
+                    ALTER TABLE data.futures_position_closed
+                        ADD CONSTRAINT fk_futures_position_closed_trade_log
+                        FOREIGN KEY (id_trade_log) REFERENCES data.llm_advice_trade_log(id);
+                END IF;
+            END $$;
+        ]]>
+        </sql>
+        <comment>Add FK futures_position_closed.id_trade_log -> llm_advice_trade_log.id</comment>
+    </changeSet>
+
+    <changeSet id="2026-12-28-9-backfill-closed-trade-log" author="yakushev">
+        <sql>
+            update data.futures_position_closed fpc
+               set id_trade_log = tl.id
+              from data.llm_advice_trade_log tl,
+                   data.symbol_futures sf
+             where sf.id = fpc.id_symbol_futures
+               and fpc.id_trade_log is null
+               and fpc.created_time is not null
+               and tl.symbol = sf.code
+               and tl.open_order_id is not null
+               and lower(tl.side) = lower(case fpc.side when 'Buy' then 'Sell' when 'Sell' then 'Buy' end)
+               and abs(extract(epoch from (
+                     tl.ts_db - to_timestamp(fpc.created_time / 1000.0)::timestamp
+                          ))) &lt;= 300
+               and tl.id = (
+                   select tl2.id
+                     from data.llm_advice_trade_log tl2
+                    where tl2.symbol = sf.code
+                      and tl2.open_order_id is not null
+                      and lower(tl2.side) = lower(case fpc.side when 'Buy' then 'Sell' when 'Sell' then 'Buy' end)
+                      and abs(extract(epoch from (
+                            tl2.ts_db - to_timestamp(fpc.created_time / 1000.0)::timestamp
+                   ))) &lt;= 300
+                    order by abs(extract(epoch from (
+                            tl2.ts_db - to_timestamp(fpc.created_time / 1000.0)::timestamp
+                          )))
+                    limit 1
+               );
+        </sql>
+        <comment>Backfill historical futures_position_closed.id_trade_log by symbol, position side and open time</comment>
+    </changeSet>
+
+</databaseChangeLog>

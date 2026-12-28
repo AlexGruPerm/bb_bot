@@ -969,7 +969,8 @@ final class PostgresqlService extends DatabaseService {
       _.tpTriggerBy -> "tp_trigger_by",
       _.slTriggerBy -> "sl_trigger_by",
       _.tpOrderType -> "tp_order_type",
-      _.slOrderType -> "sl_order_type"
+      _.slOrderType -> "sl_order_type",
+      _.openOrderId -> "open_order_id"
     )
   }
 
@@ -1106,7 +1107,8 @@ final class PostgresqlService extends DatabaseService {
       _.avgExitPrice    -> "avg_exit_price",
       _.closedPnl       -> "closed_pnl",
       _.createdTime     -> "created_time",
-      _.updatedTime     -> "updated_time"
+      _.updatedTime     -> "updated_time",
+      _.idTradeLog      -> "id_trade_log"
     )
   }
 
@@ -1200,6 +1202,28 @@ final class PostgresqlService extends DatabaseService {
         ).unit
       )
       .unit
+
+  override def findTradeLogIdForClosedPosition(
+    symbol: String,
+    positionSide: String,
+    createdTimeMs: Long
+  ): ZIO[DataSource, SQLException, Option[Long]] = {
+    val q = quote {
+      sql"""select tl.id
+              from data.llm_advice_trade_log tl
+             where tl.symbol = ${lift(symbol)}
+               and lower(tl.side) = lower(${lift(positionSide)})
+               and tl.open_order_id is not null
+               and abs(extract(epoch from (
+                     tl.ts_db - to_timestamp(${lift(createdTimeMs)}::double precision / 1000.0)::timestamp
+                   ))) <= 300
+             order by abs(extract(epoch from (
+                     tl.ts_db - to_timestamp(${lift(createdTimeMs)}::double precision / 1000.0)::timestamp
+                   )))
+             limit 1""".as[Query[Long]]
+    }
+    run(q).map(_.headOption)
+  }
 
   override def saveFuturesPositionsClosed(
     items: List[FuturesPositionClosedInsert]

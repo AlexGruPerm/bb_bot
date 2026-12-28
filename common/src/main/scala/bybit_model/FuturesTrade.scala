@@ -39,5 +39,6 @@ final case class LlmAdviceTradeLogInsert(
   slTriggerBy: Option[String],
   tpOrderType: Option[String],
   slOrderType: Option[String],
-  res: String
+  res: String,
+  openOrderId: Option[String] = None
 )

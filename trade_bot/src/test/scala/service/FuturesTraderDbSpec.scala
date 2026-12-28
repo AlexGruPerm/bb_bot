@@ -51,7 +51,7 @@ object FuturesTraderDbSpec extends ZIOSpecDefault {
 
   def spec: Spec[TestEnvironment, Any] =
     suite("FuturesTraderDbSpec")(
-      test("trade_config seed exposes ETHUSDT, 50 USDT margin, 1% TP/SL, disabled by default") {
+      test("trade_config seed exposes ETHUSDT, 25 USDT margin, 1% TP/SL, disabled by default") {
         for {
           cfg <- ZIO.serviceWithZIO[DatabaseService](_.getTradeConfig)
         } yield assertTrue(
@@ -61,7 +61,7 @@ object FuturesTraderDbSpec extends ZIOSpecDefault {
           cfg.get.leverage == 1,
           cfg.get.symbol == "ETHUSDT",
           cfg.get.llmPromptFmId == 1,
-          cfg.get.volumeUsdt == BigDecimal("50"),
+          cfg.get.volumeUsdt == BigDecimal("25"),
           cfg.get.tpPrcnt == BigDecimal("1"),
           cfg.get.slPrcnt == BigDecimal("1")
         )
@@ -127,12 +127,16 @@ object FuturesTraderDbSpec extends ZIOSpecDefault {
             slTriggerBy = Some("MarkPrice"),
             tpOrderType = Some("Market"),
             slOrderType = Some("Market"),
-            res = "OK orderId=1"
+            res = "OK orderId=1",
+            openOrderId = Some("1")
           )
           _        <- ZIO.serviceWithZIO[DatabaseService](_.insertLlmAdviceTradeLog(row))
           has      <- ZIO.serviceWithZIO[DatabaseService](_.hasLlmAdviceTradeLog(adviceId.toInt))
+          openId   <- SqlSupport.queryString(
+            s"select open_order_id from data.llm_advice_trade_log where id_llm_advice = ${adviceId.toInt}"
+          )
           dup      <- ZIO.serviceWithZIO[DatabaseService](_.insertLlmAdviceTradeLog(row)).either
-        } yield assertTrue(has, dup.isLeft)
+        } yield assertTrue(has, openId.contains("1"), dup.isLeft)
         program.ensuring(cleanupAdvice)
       }
     ).provideLayerShared(DbTestFixtures.databaseService) @@ TestAspect.sequential

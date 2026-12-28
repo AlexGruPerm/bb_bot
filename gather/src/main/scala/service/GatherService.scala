@@ -202,31 +202,47 @@ final class GatherServiceLive(db: DatabaseService) extends GatherService {
         )
       }
 
+  /** Bybit closed-pnl `side` is the closing order side; the opened position side is the opposite one. */
+  private def positionSideForClosedSide(closedSide: String): String =
+    closedSide match {
+      case "Buy"  => "Sell"
+      case "Sell" => "Buy"
+      case other  => other
+    }
+
   private def toClosedInsert(item: ClosedPnlItem): ZIO[DataSource, Throwable, Option[FuturesPositionClosedInsert]] =
     if (!validSide(item.side))
       ZIO.logWarning(s"futures_position_closed: skip ${item.symbol} with unknown side '${item.side}'").as(None)
-    else
-      db.resolveSymbolFuturesId(item.symbol).map { idSymbol =>
-        Some(
-          FuturesPositionClosedInsert(
-            idSymbolFutures = idSymbol,
-            side = item.side,
-            orderId = item.orderId,
-            orderPrice = item.orderPrice,
-            orderType = item.orderType,
-            execType = item.execType,
-            closedSize = item.closedSize,
-            cumEntryValue = item.cumEntryValue,
-            avgEntryPrice = item.avgEntryPrice,
-            cumExitValue = item.cumExitValue,
-            avgExitPrice = item.avgExitPrice,
-            closedPnl = item.closedPnl,
-            leverage = item.leverage,
-            createdTime = item.createdTime,
-            updatedTime = item.updatedTime
-          )
+    else {
+      val positionSide = positionSideForClosedSide(item.side)
+      for {
+        idSymbol   <- db.resolveSymbolFuturesId(item.symbol)
+        idTradeLog <- item.createdTime match {
+          case Some(createdTimeMs) =>
+            db.findTradeLogIdForClosedPosition(item.symbol, positionSide, createdTimeMs)
+          case None                => ZIO.succeed(Option.empty[Long])
+        }
+      } yield Some(
+        FuturesPositionClosedInsert(
+          idSymbolFutures = idSymbol,
+          side = item.side,
+          orderId = item.orderId,
+          orderPrice = item.orderPrice,
+          orderType = item.orderType,
+          execType = item.execType,
+          closedSize = item.closedSize,
+          cumEntryValue = item.cumEntryValue,
+          avgEntryPrice = item.avgEntryPrice,
+          cumExitValue = item.cumExitValue,
+          avgExitPrice = item.avgExitPrice,
+          closedPnl = item.closedPnl,
+          leverage = item.leverage,
+          createdTime = item.createdTime,
+          updatedTime = item.updatedTime,
+          idTradeLog = idTradeLog
         )
-      }
+      )
+    }
 
   private def validSide(side: String): Boolean = side == "Buy" || side == "Sell"
 

@@ -76,7 +76,8 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
   private final case class Saved(
     open: List[FuturesPositionInsert],
     closed: List[FuturesPositionClosedInsert],
-    info: List[SymbolFuturesInfoInsert] = Nil
+    info: List[SymbolFuturesInfoInsert] = Nil,
+    tradeLogLookups: List[(String, String, Long)] = Nil
   )
 
   private def stubByBit(
@@ -148,6 +149,15 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
         items: List[FuturesPositionClosedInsert]
       ): ZIO[DataSource, SQLException, Unit] =
         saved.update(s => s.copy(closed = s.closed ++ items)).unit
+
+      override def findTradeLogIdForClosedPosition(
+        symbol: String,
+        positionSide: String,
+        createdTimeMs: Long
+      ): ZIO[DataSource, SQLException, Option[Long]] =
+        saved
+          .update(s => s.copy(tradeLogLookups = s.tradeLogLookups :+ ((symbol, positionSide, createdTimeMs))))
+          .as(Some(42L))
 
       override def resolveSymbolFuturesId(code: String): ZIO[DataSource, SQLException, Int] =
         ZIO.succeed(idFor(code))
@@ -249,6 +259,12 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
       override def insertLlmAdviceTradeLog(
         row: LlmAdviceTradeLogInsert
       ): ZIO[DataSource, SQLException, Unit] = ZIO.unit
+      override def getLastLlmAdviceIdForPosition(
+        symbol: String,
+        side: String
+      ): ZIO[DataSource, SQLException, Option[Int]] = ZIO.none
+      override def getFutSymbolsSnapTechAnal: ZIO[DataSource, SQLException, List[Int]]                              = ZIO.succeed(Nil)
+      override def saveFuturesTechAnalStat(idSymbol: Int): ZIO[DataSource, SQLException, Unit]                      = ZIO.unit
     }
 
   private def logLevels: ZLayer[Any, Nothing, LogLevelService] =
@@ -290,7 +306,7 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
           )
         }
       },
-      test("saveFuturesPositionsClosed maps closed-pnl fields and resolves the symbol id") {
+      test("saveFuturesPositionsClosed maps closed-pnl fields and links the opening trade log") {
         run(Nil, List(closedPnlItem))(_.saveFuturesPositionsClosed(120)).map { saved =>
           assertTrue(
             saved.closed.size == 1,
@@ -299,7 +315,9 @@ object GatherServicePositionsSpec extends ZIOSpecDefault {
             saved.closed.head.closedPnl.contains(BigDecimal(10)),
             saved.closed.head.updatedTime.contains(1700000060000L),
             saved.closed.head.createdTime.contains(1700000000000L),
-            saved.closed.head.idSymbolFutures > 0
+            saved.closed.head.idSymbolFutures > 0,
+            saved.closed.head.idTradeLog.contains(42L),
+            saved.tradeLogLookups == List(("ETHUSDT", "Buy", 1700000000000L))
           )
         }
       },

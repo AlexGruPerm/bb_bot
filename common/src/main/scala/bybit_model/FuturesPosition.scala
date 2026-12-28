@@ -121,7 +121,8 @@ case class FuturesPositionClosedInsert(
   closedPnl: Option[BigDecimal],
   leverage: Option[BigDecimal],
   createdTime: Option[Long],
-  updatedTime: Option[Long]
+  updatedTime: Option[Long],
+  idTradeLog: Option[Long] = None
 )
 
 /** Helpers to parse Bybit payloads, where numbers are strings and an empty string means "no value". */

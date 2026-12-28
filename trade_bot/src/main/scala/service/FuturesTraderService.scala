@@ -67,6 +67,15 @@ final class FuturesTraderServiceLive(
           )
     }
 
+  private val OpenOrderIdPrefix = "OK orderId="
+
+  private def parseOpenOrderId(res: String): Option[String] =
+    Option(res)
+      .map(_.trim)
+      .filter(_.startsWith(OpenOrderIdPrefix))
+      .map(_.stripPrefix(OpenOrderIdPrefix).trim)
+      .filter(_.nonEmpty)
+
   private def tradeLog(
     cfg: TradeConfig,
     adviceId: Int,
@@ -89,7 +98,8 @@ final class FuturesTraderServiceLive(
       slTriggerBy = Some("MarkPrice"),
       tpOrderType = Some("Market"),
       slOrderType = Some("Market"),
-      res = res
+      res = res,
+      openOrderId = parseOpenOrderId(res)
     )
 
   private def saveTradeLog(ds: DataSource, row: LlmAdviceTradeLogInsert): ZIO[Any, Nothing, Unit] =

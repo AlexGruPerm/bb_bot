@@ -87,6 +87,16 @@ trait DatabaseService {
    */
   def saveFuturesPositionsClosed(items: List[FuturesPositionClosedInsert]): ZIO[DataSource, SQLException, Unit]
 
+  /**
+   * Finds the llm_advice_trade_log id for a closed position: same symbol, opposite position side (closed side is the
+   * closing order side) and open timestamp close to createdTimeMs.
+   */
+  def findTradeLogIdForClosedPosition(
+    symbol: String,
+    positionSide: String,
+    createdTimeMs: Long
+  ): ZIO[DataSource, SQLException, Option[Long]]
+
   /** Resolves a data.symbol_futures id by symbol code, inserting the code when it is not in the dictionary yet. */
   def resolveSymbolFuturesId(code: String): ZIO[DataSource, SQLException, Int]
 
