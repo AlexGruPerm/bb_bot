@@ -17,7 +17,6 @@ object FtStatPngRendererSpec extends ZIOSpecDefault {
     cnt_prof = 30L,
     cnt_loss = 29L,
     cnt_sum = 59L,
-    pnl_per_order = Some(BigDecimal("-0.06")),
     percent_prof_orders = Some(BigDecimal("50.8")),
     percent_loss_orders = Some(BigDecimal("49.2")),
     avg_pnl_prof_orders = Some(BigDecimal("0.17")),

@@ -21,7 +21,7 @@ object FtStatPngRenderer {
   private val TitleHeight = 34
   private val Scale       = 2
 
-  private val AvgAllColumn = 12
+  private val AvgAllColumn = 11
   private val PnlSumColumn = 3
 
   private val HeaderFill    = new Color(230, 236, 245)
@@ -57,7 +57,6 @@ object FtStatPngRenderer {
     "CntProf",
     "CntLoss",
     "CntSum",
-    "Pnl/Ord",
     "%Prof",
     "%Loss",
     "AvgProf",
@@ -74,7 +73,6 @@ object FtStatPngRenderer {
       r.cnt_prof.toString,
       r.cnt_loss.toString,
       r.cnt_sum.toString,
-      fmtOpt(r.pnl_per_order, 2, ""),
       fmtOpt(r.percent_prof_orders, 1, "%"),
       fmtOpt(r.percent_loss_orders, 1, "%"),
       fmtOpt(r.avg_pnl_prof_orders, 2, ""),

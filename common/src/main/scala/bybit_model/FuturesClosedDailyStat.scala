@@ -9,7 +9,6 @@ final case class FuturesClosedDailyStat(
   cnt_prof: Long,
   cnt_loss: Long,
   cnt_sum: Long,
-  pnl_per_order: Option[BigDecimal],
   percent_prof_orders: Option[BigDecimal],
   percent_loss_orders: Option[BigDecimal],
   avg_pnl_prof_orders: Option[BigDecimal],
