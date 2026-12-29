@@ -138,6 +138,7 @@ trait TelegramMethods {
                    |/getViewDeep_15_10   - Fixed parameters: 15 minutes, 10 bars
                    |/get_hold_descr_X    - explanation of a "hold" advice, where X - advice id
                    |/ftstat [N]          - closed futures PnL stats PNG (N last days, 1..60; empty = all-time TOTAL)
+                   |/ftstat_all          - closed futures PnL stats PNG: all days + TOTAL
                    |
                    |/help - help page
                    |
@@ -157,6 +158,7 @@ trait TelegramMethods {
                    |/getViewDeep_15_10   - Fixed parameters: 15 minutes, 10 bars
                    |/get_hold_descr_X    - explanation of a "hold" advice, where X - advice id
                    |/ftstat [N]          - closed futures PnL stats PNG (N last days, 1..60; empty = all-time TOTAL)
+                   |/ftstat_all          - closed futures PnL stats PNG: all days + TOTAL
                    |
                    |/help - help page
                    |

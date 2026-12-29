@@ -183,7 +183,8 @@ trait DatabaseService {
 
   /**
    * Closed positions report for /ftstat. daysBack = 0: TOTAL row only over all data after 2026-12-21 15:00; daysBack =
-   * 1..60: TOTAL + daily rows for the last daysBack calendar days (still bounded by the same hard start date).
+   * -1: TOTAL + daily rows over all data; daysBack = 1..60: TOTAL + daily rows for the last daysBack calendar days
+   * (still bounded by the same hard start date).
    */
   def getFuturesClosedDailyStats(daysBack: Int): ZIO[DataSource, SQLException, List[FuturesClosedDailyStat]]
 }

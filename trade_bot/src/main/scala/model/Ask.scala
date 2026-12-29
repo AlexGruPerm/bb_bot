@@ -68,6 +68,11 @@ final case class GetFtStat(days: Option[Int], user: User) extends Ask {
   override def cmd: String = days.fold("/ftstat")(d => s"/ftstat $d")
 }
 
+/** Closed futures positions statistics report for ALL days plus TOTAL row. */
+final case class GetFtStatAll(user: User) extends Ask {
+  override def cmd: String = "/ftstat_all"
+}
+
 /** Invalid /ftstat invocation (non-integer, out of range or too many arguments). */
 final case class GetFtStatInvalid(args: String, user: User) extends Ask {
   override def cmd: String = s"/ftstat $args"

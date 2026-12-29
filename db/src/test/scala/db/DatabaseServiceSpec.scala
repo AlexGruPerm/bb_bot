@@ -357,12 +357,13 @@ object DatabaseServiceSpec extends ZIOSpecDefault {
             updatedTime = Some(1700000120000L)
           )
           (for {
-            _      <- cleanup
-            id     <- db.flatMap(_.resolveSymbolFuturesId(code))
-            _      <- db.flatMap(_.saveFuturesPositionsClosed(List(baseRow.copy(idSymbolFutures = id))))
-            _      <- db.flatMap(_.saveFuturesPositionsClosed(List(lossRow.copy(idSymbolFutures = id))))
-            total  <- db.flatMap(_.getFuturesClosedDailyStats(0))
-            recent <- db.flatMap(_.getFuturesClosedDailyStats(1))
+            _       <- cleanup
+            id      <- db.flatMap(_.resolveSymbolFuturesId(code))
+            _       <- db.flatMap(_.saveFuturesPositionsClosed(List(baseRow.copy(idSymbolFutures = id))))
+            _       <- db.flatMap(_.saveFuturesPositionsClosed(List(lossRow.copy(idSymbolFutures = id))))
+            total   <- db.flatMap(_.getFuturesClosedDailyStats(0))
+            recent  <- db.flatMap(_.getFuturesClosedDailyStats(1))
+            allDays <- db.flatMap(_.getFuturesClosedDailyStats(-1))
           } yield assertTrue(
             total.size == 1,
             total.head.day.startsWith("TOTAL("),
@@ -371,7 +372,9 @@ object DatabaseServiceSpec extends ZIOSpecDefault {
             total.head.cnt_prof >= 1L,
             total.head.cnt_loss >= 1L,
             recent.head.day.startsWith("TOTAL("),
-            recent.exists(r => r.day.matches("\\d{4}-\\d{2}-\\d{2}"))
+            recent.exists(r => r.day.matches("\\d{4}-\\d{2}-\\d{2}")),
+            allDays.head.day.startsWith("TOTAL("),
+            allDays.exists(r => r.day.matches("\\d{4}-\\d{2}-\\d{2}"))
           )).ensuring(cleanup)
         }
       ),

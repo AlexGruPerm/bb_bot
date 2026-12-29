@@ -1080,7 +1080,7 @@ final class PostgresqlService extends DatabaseService {
   override def getFuturesClosedDailyStats(
     daysBack: Int
   ): ZIO[DataSource, SQLException, List[FuturesClosedDailyStat]] = {
-    val days = if (daysBack <= 0) 0 else daysBack
+    val days = if (daysBack < 0) -1 else daysBack
     val q    = quote {
       sql"""
         WITH base AS (
@@ -1094,7 +1094,7 @@ final class PostgresqlService extends DatabaseService {
                    count(*) AS cnt_sum
               FROM data.futures_position_closed fpc
              WHERE fpc.ts_db > '2026-12-21 15:00:00.000'::timestamp
-               AND (${lift(days)} = 0
+               AND (${lift(days)} <= 0
                     OR fpc.ts_db >= date_trunc('day', localtimestamp)
                                      - make_interval(days => ${lift(days)} - 1))
              GROUP BY GROUPING SETS (
@@ -1121,7 +1121,7 @@ final class PostgresqlService extends DatabaseService {
                    round(b.pnl_loss / nullif(b.cnt_loss, 0), 2) AS avg_pnl_loss_orders,
                    round((b.pnl_prof + b.pnl_loss) / nullif(b.cnt_sum, 0), 2) AS avg_pnl
               FROM base b
-             WHERE ${lift(days)} > 0 OR b.is_total = 1
+             WHERE ${lift(days)} <> 0 OR b.is_total = 1
         )
         SELECT day,
                pnl_prof,

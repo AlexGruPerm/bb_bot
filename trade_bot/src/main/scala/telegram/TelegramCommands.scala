@@ -8,6 +8,7 @@ import model.{
   Ask,
   GetCommonBalance,
   GetFtStat,
+  GetFtStatAll,
   GetFtStatInvalid,
   GetLlmAdviceDescr,
   GetLlmAdviceDescrInvalid,
@@ -160,6 +161,25 @@ trait TelegramCommands {
             }
           }
       }
+    }
+  }
+
+  onCommand("/ftstat_all") { implicit msg =>
+    withArgs {
+      case Seq() =>
+        processCommand(cmd = "/ftstat_all", requiresAdmin = false) {
+          msg.from match {
+            case Some(u) => putToQueue(GetFtStatAll(u))
+            case None    => ZIO.unit
+          }
+        }
+      case args  =>
+        processCommand(cmd = s"/ftstat_all ${args.mkString(" ")}", requiresAdmin = false) {
+          msg.from match {
+            case Some(u) => putToQueue(GetFtStatInvalid(args.mkString(" "), u))
+            case None    => ZIO.unit
+          }
+        }
     }
   }
 

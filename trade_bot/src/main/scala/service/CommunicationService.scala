@@ -4,6 +4,7 @@ import model.{
   Ask,
   GetCommonBalance,
   GetFtStat,
+  GetFtStatAll,
   GetFtStatInvalid,
   GetLlmAdviceDescr,
   GetLlmAdviceDescrInvalid,
@@ -96,10 +97,26 @@ final class CommunicationServiceLive(queue: Queue[Ask], tg: TelegramService, db:
               tg.sendFtStatPng(png, fileName, title, user)
             }
           )
+      case GetFtStatAll(user)                                                                    =>
+        db.getFuturesClosedDailyStats(-1)
+          .foldZIO(
+            err =>
+              tg.sendErrorMessage(
+                GetFtStatAll(user),
+                s"Error receiving ftstat_all: ${err.getMessage}",
+                user
+              ),
+            rows => {
+              val title    = "Futures closed positions: ALL days"
+              val fileName = "ftstat_all_days.png"
+              val png      = FtStatPngRenderer.render(title, rows)
+              tg.sendFtStatPng(png, fileName, title, user)
+            }
+          )
       case GetFtStatInvalid(args, user)                                                          =>
         tg.sendErrorMessage(
           GetFtStatInvalid(args, user),
-          s"Invalid parameters [$args] Try /ftstat or /ftstat N (where N is integer 1..60 days)",
+          s"Invalid parameters [$args] Try /ftstat, /ftstat N (N = 1..60 days) or /ftstat_all",
           user
         )
       case SendAdminErrorLog(message)                                                            => tg.sendAdminErrorMessage(message)
